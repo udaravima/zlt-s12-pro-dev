@@ -312,7 +312,7 @@ the door; mDNS/discovery across networks is a separate job and not built.
 | `status` before building | 36 WARNs, nothing changed |
 | Firewall audit (doc 14) | isolation section: zones iot and guest `REJECT`/`REJECT`, no iot>lan, guest>lan or guest>iot forwarding; 0 FAIL |
 | Idempotence | a second `apply` changed no config (md5 of `uci export` identical) and reloaded nothing |
-| No Wi-Fi blip on re-runs | PC pinged the router every second through every apply and reload test: no lost replies and no lost replies; one 1.6 s gap during the first `apply`, none over about 1.0 s in later runs, including a forced network reload |
+| No Wi-Fi blip on re-runs | PC pinged the router every second through every apply and reload test: no lost replies; one 1.6 s gap during the first `apply`, none over about 1.0 s in later runs, including a forced network reload |
 | `status` flags a wrong LTE device | committed `usb9` in the rule: WARN printed; restored |
 | DNS | after `8.8.8.8` was removed, lookups from the router and from a PC through the router answered; dnsmasq's live config holds only the two DoH ports |
 | SQM | the `tc qdisc` lines in §4 |
@@ -328,7 +328,7 @@ yet:
 | 3 | Two guest phones can't ping each other (client isolation) | pending |
 | 4 | From the PC, ping the IoT phone: replies (the one-way door). From the IoT phone, ping the PC: no reply | pending |
 | 5 | LuCI → Bandwidth Monitor shows the phone under `192.168.30.x` / `192.168.20.x` | pending |
-| 6 | LTE outage: phone on Guest, `router_lte_failover.sh test 60`: guest loses internet during the cut and regains it after; the IoT phone keeps internet throughout | pending |
+| 6 | LTE outage: phone on Guest, `router_lte_failover.sh test 60`: guest loses internet during the cut and regains it after; the IoT phone keeps internet throughout | **guest block passed** (2026-12-08 19:29, two phones on Guest): the `Block-Guest-on-LTE` counter rose from 0 to 176 rejected packets while on LTE. The internet came back after the cut. The first run at 19:15 was inconclusive because LTE carried no data at all (doc 18 §2c). **DNS over LTE failed for everyone** (doc 18 §2c, open). There was no IoT phone, so the IoT half was not tested |
 | 7 | Kill switch: enable `Block-IoT-internet`: the IoT phone loses *new* connections, the PC can still reach it; a long-running flow started before the switch keeps going until power-cycle or `echo f > /proc/net/nf_conntrack`; disable again | pending |
 | 8 | Re-pair one real gadget on `Home_Things`; if pairing times out, untick Isolate Clients (§7) | pending |
 | 9 | PC pings a guest phone: no reply (LAN to guest is closed) | pending |

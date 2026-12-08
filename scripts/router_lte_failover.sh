@@ -41,6 +41,13 @@
 # - netifd never retries after that. /usr/sbin/lte-standby (cron, every
 #   5 min) re-dials if LTE is down for any reason. To keep LTE down on
 #   purpose, set network.wwan.auto=0 (a plain ifdown is undone in 5 min).
+# - "Up" isn't enough (found 2026-12-08): the carrier can drop the data
+#   session while netifd and the modem still say up, and nothing passes.
+#   So the watchdog also pings out of the LTE port itself (1.1.1.1, then
+#   8.8.8.8; about 5 MB a month), unless LTE received 50+ packets since the
+#   last run (then it's busy and alive, and a ping could time out). Two
+#   misses in a row (10 min) re-dial; while it stays dead, once an hour
+#   after that. status runs the same ping.
 #
 # What it doesn't catch: the fibre and PPPoE staying up while the ISP
 # beyond them is broken. That needs ping-based health checks (mwan3, which
@@ -64,6 +71,11 @@ defaults() {	# "device metric" for each IPv4 default route
 }
 fibre_dev() { ifstatus "$FIBRE" 2>/dev/null | sed -n 's/.*"l3_device": "\([^"]*\)".*/\1/p'; }
 lte_dev() { ifstatus "${LTE}_4" 2>/dev/null | sed -n 's/.*"l3_device": "\([^"]*\)".*/\1/p'; }
+lte_data() {	# does LTE carry traffic? ping out of its own port, not the default route
+	d=$(lte_dev); [ -n "$d" ] || return 1
+	for t in 1.1.1.1 8.8.8.8; do ping -q -c 3 -W 10 -I "$d" $t >/dev/null 2>&1 && return 0; done
+	return 1
+}
 lte_has_default() { d=$(lte_dev); [ -n "$d" ] && defaults | grep -q "^$d "; }
 
 status() {
@@ -84,10 +96,16 @@ status() {
 	if up ${LTE}_4 && [ "$dr" != 0 ] && ! lte_has_default; then
 		warn "LTE is up but has no default route: no failover until it re-dials (doc 18, 'route vanish')"
 	fi
+	if up ${LTE}_4; then
+		if lte_data; then say "LTE passes data: ping out of $(lte_dev) answered"
+		else warn "LTE is up but passes NO data (ping out of $(lte_dev) failed): if the fibre fails now, the house goes offline. The watchdog re-dials after two misses; or: ifup $LTE"; fi
+	fi
 	up ${LTE}_4 || warn "LTE is DOWN: if the fibre fails now, the house goes offline ($(ifstatus $LTE | grep -q '"available": false' && echo 'marked unavailable after a failed dial' || echo 'not marked unavailable'))"
 	[ -x "$HOOK" ] && say "failback hook: installed" || warn "failback hook $HOOK missing"
 	grep -q 'goto plus' "$GCOM" 2>/dev/null && say "modem identify script: noise-proof version" || warn "$GCOM is the stock version: a leftover +CRING/+CREG line can fail the dial (apply fixes this)"
-	[ -x "$WATCH" ] && grep -qF "$CRON" /etc/crontabs/root 2>/dev/null && say "standby watchdog: installed (every 5 min)" || warn "standby watchdog missing: a failed LTE dial is never retried (apply fixes this)"
+	if [ -x "$WATCH" ] && grep -qF "$CRON" /etc/crontabs/root 2>/dev/null; then
+		grep -q 'ping' "$WATCH" && say "standby watchdog: installed (every 5 min, with a data check)" || warn "standby watchdog is the old version: it re-dials only when LTE is down, not when LTE is up but dead (apply fixes this)"
+	else warn "standby watchdog missing: a failed LTE dial is never retried (apply fixes this)"; fi
 	for f in "$HOOK" "$GCOM" "$WATCH" /etc/crontabs/root; do
 		grep -qx "$f" /etc/sysupgrade.conf 2>/dev/null || warn "$f isn't in /etc/sysupgrade.conf, so a backup won't keep it"
 	done
@@ -161,19 +179,50 @@ write_watch() {
 # Installed by scripts/router_lte_failover.sh (doc 18), run by cron every
 # 5 min. netifd never retries an LTE dial that fails at setup, so one bad
 # dial (e.g. at boot) would leave the fibre without a backup until someone
-# notices. This re-dials when LTE is down. To keep LTE down on purpose:
+# notices. This re-dials when LTE is down, and when LTE is "up" but passes
+# no data (the carrier can drop the session silently; 2026-12-08). To keep
+# LTE down on purpose:
 # uci set network.wwan.auto=0 (or disabled=1) && uci commit network.
 I=wwan
+S=/tmp/lte-standby.misses
 [ "$(uci -q get network.$I.disabled)" = 1 ] && exit 0
 [ "$(uci -q get network.$I.auto)" = 0 ] && exit 0
 [ -e "$(uci -q get network.$I.device)" ] || exit 0	# modem not attached
 st=$(ifstatus $I) || exit 0
-case "$st" in *'"up": true'*|*'"pending": true'*) exit 0 ;; esac
-logger -t lte-failover "LTE standby is down; re-dialling"
-case "$st" in *'"available": false'*)
-	. /lib/netifd/netifd-proto.sh; proto_set_available $I 1 ;;
+redial() {
+	logger -t lte-failover "$1; re-dialling"
+	case "$st" in *'"available": false'*)
+		. /lib/netifd/netifd-proto.sh; proto_set_available $I 1 ;;
+	esac
+	ifup $I		# ifup = down + up
+}
+case "$st" in
+*'"pending": true'*) exit 0 ;;
+*'"up": true'*) ;;
+*) rm -f $S; redial "LTE standby is down"; exit 0 ;;
 esac
-ifup $I
+# Up on paper: prove it. Ping out of the LTE port itself (not the default
+# route, which is the fibre while the fibre is up).
+d=$(ifstatus ${I}_4 2>/dev/null | sed -n 's/.*"l3_device": "\([^"]*\)".*/\1/p')
+[ -n "$d" ] || exit 0
+# Busy LTE is alive LTE: if it received 50+ packets since the last run, skip
+# the ping. While LTE carries the house, replies can take 10+ s and a ping
+# would miss (seen 2026-12-08), and a re-dial then would cut the house.
+# A dead session received about 7 packets per 5 min.
+rx=$(cat /sys/class/net/$d/statistics/rx_packets 2>/dev/null || echo 0)
+prev=$(cat $S.rx 2>/dev/null || echo "$rx"); echo "$rx" > $S.rx
+[ "$rx" -ge "$prev" ] && [ $((rx - prev)) -ge 50 ] && { rm -f $S; exit 0; }
+for t in 1.1.1.1 8.8.8.8; do
+	ping -q -c 3 -W 10 -I "$d" $t >/dev/null 2>&1 && { rm -f $S; exit 0; }
+done
+n=$(( $(cat $S 2>/dev/null || echo 0) + 1 )); echo $n > $S
+# re-dial at the 2nd miss in a row (10 min: one miss may be a slow moment),
+# then once an hour while it stays dead (no credit, no signal)
+if [ $n -eq 2 ] || [ $((n % 12)) -eq 0 ]; then
+	redial "LTE is up but passed no data ($n checks in a row)"
+else
+	logger -t lte-failover "LTE is up but passed no data (check $n)"
+fi
 EOF
 	chmod 755 "$WATCH.new" && mv "$WATCH.new" "$WATCH"
 }

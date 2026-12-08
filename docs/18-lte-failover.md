@@ -13,6 +13,7 @@ removes itself).
 | On LTE | works (about 5 of 60 pings lost) but slow: **130 ms to 9 s**, because the LTE signal here is weak |
 | Fibre back → traffic on the fibre | **8 s after the cut ended**; the PC missed about 1 s of replies at the switch, then 12–16 ms again |
 | Fibre up | LTE carries nothing: its route costs more |
+| LTE "up" but dead | happened 2026-12-08 (the carrier dropped the session silently). The watchdog now pings out of LTE every 5 min and re-dials after 2 misses (§2c) |
 
 How to check it at any time:
 
@@ -108,6 +109,92 @@ one, and when the watchdog is missing.
 
 **A plain `ifdown wwan` is now undone within 5 minutes.** To keep LTE down
 on purpose: `uci set network.wwan.auto=0; uci commit network`.
+
+## 2c. Update 2026-12-08: LTE was "up" but carried nothing (fixed)
+
+**What happened.** The guest test (doc 19 §8) ran `test 60` at 19:15. The
+switch itself worked: LTE took over after 9 s, and the fibre was back
+10 s after the cut ended. But nothing crossed LTE: the test's ping and DNS
+lookup failed. Afterwards, three more checks failed the same way:
+
+- a ping out of the router's LTE port (`ping -I usb0 1.1.1.1`) failed;
+- inside the modem (`adb shell`), the radio interface `seth_lte0` was up
+  with an address, but had sent 34,185 packets and received only 7,319 in
+  6.1 days, and a ping out of it failed too;
+- netifd had shown `wwan_4` up for 22 h, since the 2026-12-07 21:25
+  watchdog re-dial.
+
+**So the whole house had no backup.** In a real fibre cut it would have gone
+offline, not just the guests. The carrier had dropped the data session
+without the modem or netifd noticing. One re-dial (`ifup wwan`, at 19:24)
+fixed it: 4/4 pings, 136–255 ms.
+
+**SIM and APN.** The SIM is Dialog (`mmcli`: operator 41302). `network.wwan`
+has **no APN**: the dial sends `AT+CGDCONT=1,"IP"`, so Dialog's network
+picks the default for the SIM's plan, and that worked after the re-dial.
+Left unset on purpose. Dialog's own APN page lists `dialogbb` for postpaid
+and `ppwap` for prepaid, and setting the wrong one for the plan could
+break data. (The `mobitel` APN in doc 08 belonged to the earlier Mobitel
+SIM.)
+
+**Fix, applied 19:26** (backup `/root/backups/lte-failover-20261208-192605-11435/`):
+`/usr/sbin/lte-standby` now also checks that LTE carries data when netifd
+says it's up.
+
+- **The check.** It pings out of the LTE port itself, 1.1.1.1 and then
+  8.8.8.8 (3 pings, 10 s timeout). It uses the port, not the default
+  route, because while the fibre is up the default route is the fibre.
+- **When it re-dials.** It counts misses in a row in
+  `/tmp/lte-standby.misses`. It re-dials at the 2nd miss (10 min, since
+  one miss can be a slow LTE moment), then once an hour while LTE stays
+  dead (for example no credit or no signal), and logs every miss.
+- **A busy LTE counts as alive.** If LTE received 50 or more packets since
+  the last run, the watchdog doesn't ping. While LTE carries the house,
+  replies can take over 10 s (see the re-run below), so a ping would miss,
+  and a re-dial would cut the house for about 10 s. A dead session received
+  about 7 packets per 5 min.
+- **Data use.** At most about 5 MB a month (one target, 3 pings, every
+  5 min), and less while LTE is busy.
+- **status.** It runs the same ping. It warns "LTE is up but passes NO
+  data", and it warns when the installed watchdog is the old version
+  without the check.
+
+**Tested:**
+- the miss logic, with a copy pinging `192.0.2.1` (a test address that
+  never answers) and the re-dial replaced by a print. Miss 1: logged.
+  Miss 2: re-dial. Miss 3: logged. Miss 11: logged. Miss 12: re-dial;
+- the installed watchdog on a healthy LTE: it exits quietly and creates no
+  miss file;
+- `status`: "LTE passes data", "OK".
+
+- the busy-link rule (added after the re-run below): a copy with 60
+  received packets faked since the last run skipped the ping and cleared
+  the miss count. The quiet-link path still re-dialled at miss 2.
+
+*Not tested yet:* the watchdog catching a real dead session on its own.
+Watch the log for `lte-failover: LTE is up but passed no data`.
+
+**Re-run of `test 60` after the fix (19:29, two phones on Guest, this PC
+pinging 1.1.1.1 every second):**
+
+| What | Result |
+|---|---|
+| Switch | LTE after 9 s; fibre back 10 s after the cut ended; LTE kept its route |
+| Ping over LTE | OK |
+| Guest block (doc 19) | `Block-Guest-on-LTE` counter 0 → 14 → **176 packets (57.8 KB) rejected** while on LTE. The fibre's return reset the counter (firewall reload) |
+| LAN PC | answered throughout; 11 ms before the cut, then 0.2–14 s on LTE, rising as LTE's buffer filled, 8 ms after |
+| DNS over LTE | **failed.** `https-dns-proxy` restarted at the switch (19:29:15) and had to open new TLS connections over a link with 10 s delays. dnsmasq logged "Maximum number of concurrent DNS queries reached (max: 150)" four times. So ping worked but new names didn't resolve |
+| Watchdog | its 19:30 check counted a false miss (pings slower than 10 s), which led to the busy-link rule above |
+
+**Open: DNS on LTE.** The likely cause is queueing on LTE: delays grew from
+0.2 s to 14 s while the house used it. Two possible fixes, not chosen
+yet:
+- **Shape LTE with SQM** (cake on `usb0`, below LTE's real rate), so the
+  delay stays low and DoH works.
+- **A plain-DNS fallback while on LTE**, which gives up DNS privacy during
+  an outage.
+
+Both need the owner's decision.
 
 ## 3. The test
 
