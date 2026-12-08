@@ -10,7 +10,7 @@ removes itself).
 | What | Result (measured from a PC on the LAN, pinging 1.1.1.1 every second) |
 |---|---|
 | Fibre cut → traffic on LTE | **8 s** without replies, then LTE carries everything |
-| On LTE | works (about 5 of 60 pings lost) but slow: **130 ms to 9 s**, because the LTE signal here is weak |
+| On LTE | works (about 5 of 60 pings lost) but slow: **130 ms to 9 s**. The modem is on **EDGE (2G)**, not LTE (§2d) |
 | Fibre back → traffic on the fibre | **8 s after the cut ended**; the PC missed about 1 s of replies at the switch, then 12–16 ms again |
 | Fibre up | LTE carries nothing: its route costs more |
 | LTE "up" but dead | happened 2026-12-08 (the carrier dropped the session silently). The watchdog now pings out of LTE every 5 min and re-dials after 2 misses (§2c) |
@@ -195,6 +195,78 @@ yet:
   an outage.
 
 Both need the owner's decision.
+
+## 2d. Update 2026-12-08: the "LTE" backup is actually 2G (EDGE)
+
+**Measured over the LTE port** (`curl --interface usb0` to
+speed.cloudflare.com, with ping out of usb0 running alongside):
+
+| Run | Down | Up | Ping under load |
+|---|---|---|---|
+| idle | | | 0.13–0.47 s |
+| 1 | 97 kbit/s | 61 kbit/s | 0.15 s rising to 5.6 s |
+| 2 | 0 (nothing in 15 s) | 0 | 15 s |
+| with the cap (below) | 18 kbit/s | n/a* | up to 4.9 s down / 5.0 s up |
+
+*curl's upload rate counts bytes handed to the socket, so it says nothing
+under a cap.
+
+**Why it's this slow.** The modem answered on the free AT port `ttyUSB0`:
+`+COPS: 0,0,"Dialog",3`. Access technology 3 is GSM with EGPRS, which is
+**EDGE (2G)**. `CREG` and `CGREG` say the same. The signal is fine
+(`+CSQ: 23`, about −67 dBm). The radio preference isn't to blame either:
+`AT+SPTESTMODEM: 6,254`, oFono `TechnologyPreference "LTE/GSM/WCDMA auto"`,
+and `ril.ini` `workmode = 6,254` all say auto.
+
+**2G is the only service this SIM gets here.** The radio preference was
+forced through oFono on the modem (`dbus-send ... RadioSettings.SetProperty
+TechnologyPreference`), then set back to auto:
+
+| Forced to | Result (19:54–19:59) |
+|---|---|
+| `LTE only` | The only network found was 41311. It rejected the SIM: `+SPERROR: 1,11,"41311"` (cause 11, PLMN not allowed), `+CEREG: 0,8` (emergency bearer only), `+CSQ: 5–6`, about −103 dBm. As in doc 07, which saw this with the Mobitel SIM |
+| `WCDMA only` | nothing: `+COPS: 0`, `+CSQ: 0,99` for 100 s (doc 07 found the same) |
+| `LTE/GSM/WCDMA auto` (restored) | Dialog 41302, AcT 3 (EDGE), `+CSQ: 23` |
+
+Each switch drops the data session (`+CGEV: NW PDN DEACT`). After the
+last one, `ifup wwan` brought it back in 15 s.
+
+Two things were ruled out:
+
+- **An incoming call forcing a drop to 2G.** The owner's call reached the
+  modem at 19:33, and the modem was on EDGE at 19:35, but neither 4G nor 3G
+  is available to fall back from.
+- **"LTE did 4.5 Mbit/s on fast.com during the cut."** `usb0` had received
+  only 987 KB in total since the router booted 31 h earlier, so that test
+  didn't cross the router's LTE. The likely explanation, unverified: the
+  phone left the Wi-Fi when it lost internet, and used its own mobile data.
+
+The "130 ms to 9 s" delays in §3 (2026-11-18) fit EDGE too.
+
+**Port trap found on the way.** gcom on `ttyUSB0`/`ttyUSB3` started failing
+with "Could not write to COM device" after an `AT+CFUN=4/1` cycle, even
+though nothing held the ports and the modem answered. Shell I/O works:
+start `cat /dev/ttyUSBn` in the background, `printf 'AT...\r' >
+/dev/ttyUSBn`, then kill the cat. **Always kill the cat.** BusyBox has no
+`pkill` here, and a reader left on `ttyUSB3` steals the dial's replies.
+
+**The speed cap.** `apply` now creates `sqm.lte`, a cake queue on `usb0`:
+80 down / 48 up kbit/s (about 85% of the best run), with `nat
+dual-srchost` / `nat dual-dsthost ingress`. Like the guest caps, it's
+written only when the section is created. **It helps only partly.**
+
+- EDGE's rate swings from about 18 to 97 kbit/s, often below the cap.
+- When the rate is below the cap, the queue builds in the modem and the
+  network, where cake can't reach it. With the cap, cake's own ingress
+  delay was 0.78 s, but pings still reached 5 s.
+- The cap keeps the router's own queue short and fair, which helps DNS and
+  ping. It doesn't stop the multi-second delays.
+
+**Faster backup needs a different SIM or antenna, not a setting:** a SIM
+that 41311 accepts, or better 3G/4G reception (an external antenna or
+another spot). Until then the backup is 2G: it keeps messaging and email
+alive, not video or big downloads. Voice is plain 2G circuit-switched
+(no VoLTE: `+CIREG: 2,0`), which is the simplest case for calls.
 
 ## 3. The test
 

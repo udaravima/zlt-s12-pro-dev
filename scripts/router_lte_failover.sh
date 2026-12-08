@@ -54,6 +54,15 @@
 # is installed but off; doc 18).
 
 FIBRE=slt_internet_wan LTE=wwan LTE_METRIC=20
+# LTE speed cap (SQM cake on the LTE port), kbit/s. Measured 2026-12-08: the
+# modem sat on EDGE (2G, +COPS AcT 3): 18-97 down / about 61 up, idle ping
+# 0.13-0.47 s, loaded 5-15 s. The cap (about 85% of the best run) helps only
+# while the router is the bottleneck: EDGE's rate swings below it and the
+# queue then builds in the modem/network, out of cake's reach (loaded pings
+# still reached 5 s with the cap). Only 2G serves this SIM here (doc 18 §2d).
+# Written only when the section is created; edit in LuCI (Network -> SQM QoS)
+# afterwards. Re-measure if the modem gets 3G/4G.
+LTE_DOWN=80 LTE_UP=48
 HOOK=/etc/hotplug.d/iface/25-lte-failback
 TEST_TABLE=lte_failover_test
 GCOM=/etc/gcom/getcardinfo.gcom
@@ -101,6 +110,7 @@ status() {
 		else warn "LTE is up but passes NO data (ping out of $(lte_dev) failed): if the fibre fails now, the house goes offline. The watchdog re-dials after two misses; or: ifup $LTE"; fi
 	fi
 	up ${LTE}_4 || warn "LTE is DOWN: if the fibre fails now, the house goes offline ($(ifstatus $LTE | grep -q '"available": false' && echo 'marked unavailable after a failed dial' || echo 'not marked unavailable'))"
+	lte_sqm_status
 	[ -x "$HOOK" ] && say "failback hook: installed" || warn "failback hook $HOOK missing"
 	grep -q 'goto plus' "$GCOM" 2>/dev/null && say "modem identify script: noise-proof version" || warn "$GCOM is the stock version: a leftover +CRING/+CREG line can fail the dial (apply fixes this)"
 	if [ -x "$WATCH" ] && grep -qF "$CRON" /etc/crontabs/root 2>/dev/null; then
@@ -112,6 +122,37 @@ status() {
 	/etc/init.d/mwan3 enabled 2>/dev/null && warn "mwan3 is enabled: its policies would override this route-cost failover"
 	[ "$problems" -eq 0 ] && say "OK: LTE stands by for the fibre" || say "$problems problem(s)"
 	return "$problems"
+}
+
+lte_sqm_status() {
+	[ "$(uci -q get sqm.lte.enabled)" = 1 ] || { warn "LTE speed cap missing or off (sqm.lte): nothing orders the router's queue while on LTE (apply creates it)"; return; }
+	d=$(lte_dev)
+	if [ -z "$d" ]; then say "LTE speed cap: configured (sqm.lte), LTE not up"
+	elif tc qdisc show dev "$d" 2>/dev/null | grep -q cake && tc qdisc show dev "ifb4$d" 2>/dev/null | grep -q cake; then
+		say "LTE speed cap: cake on $d, $(uci -q get sqm.lte.download) down / $(uci -q get sqm.lte.upload) up kbit/s"
+	else warn "LTE speed cap configured but no cake qdisc on $d / ifb4$d (try: /usr/lib/sqm/run.sh start $d)"; fi
+}
+
+write_lte_sqm() {	# create once; afterwards the section is the owner's
+	command -v tc >/dev/null && [ -x /usr/lib/sqm/run.sh ] || { warn "sqm-scripts not installed: no LTE speed cap"; return; }
+	if uci -q get sqm.lte >/dev/null; then say "LTE speed cap: sqm.lte exists, left as is"; return; fi
+	d=$(lte_dev); [ -n "$d" ] || d=usb0	# usb0: the modem's NCM port, also when LTE is down
+	uci set sqm.lte=queue
+	uci set sqm.lte.interface="$d"
+	uci set sqm.lte.download=$LTE_DOWN	# WAN port: download = ingress (via ifb)
+	uci set sqm.lte.upload=$LTE_UP
+	uci set sqm.lte.qdisc=cake
+	uci set sqm.lte.script=piece_of_cake.qos
+	uci set sqm.lte.linklayer=none
+	uci set sqm.lte.qdisc_advanced=1
+	uci set sqm.lte.eqdisc_opts='nat dual-srchost'
+	uci set sqm.lte.iqdisc_opts='nat dual-dsthost ingress'
+	uci set sqm.lte.verbosity=5
+	uci set sqm.lte.enabled=1
+	uci commit sqm
+	/etc/init.d/sqm enable
+	[ -e /sys/class/net/$d ] && /usr/lib/sqm/run.sh start "$d" >/dev/null 2>&1
+	say "LTE speed cap: sqm.lte created on $d, $LTE_DOWN down / $LTE_UP up kbit/s"
 }
 
 write_hook() {
@@ -229,6 +270,7 @@ EOF
 
 apply() {
 	[ -z "$(uci changes network)" ] || die "network has uncommitted changes (uci changes network); won't commit someone else's edits"
+	[ -z "$(uci changes sqm 2>/dev/null)" ] || die "sqm has uncommitted changes (uci changes sqm); won't commit someone else's edits"
 	uci -q get network.$LTE >/dev/null || die "no network.$LTE"
 	fm=$(uci -q get network.$FIBRE.metric)
 	[ -n "$fm" ] || die "the fibre ($FIBRE) has no metric; set one (doc 08 §4) before adding a second default route"
@@ -249,6 +291,8 @@ apply() {
 		grep -qx "$f" /etc/sysupgrade.conf || echo "$f" >> /etc/sysupgrade.conf
 	done
 	say "all four kept by backups (/etc/sysupgrade.conf)"
+	[ -e /etc/config/sqm ] && cp -p /etc/config/sqm "$b/"
+	write_lte_sqm
 
 	if [ "$(uci -q get network.$LTE.defaultroute)" != 1 ] || [ "$(uci -q get network.$LTE.metric)" != "$LTE_METRIC" ]; then
 		uci set network.$LTE.defaultroute=1
