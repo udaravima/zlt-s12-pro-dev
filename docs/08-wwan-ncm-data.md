@@ -16,6 +16,11 @@ devices unless marked "theory".*
 > - **Also found:** wwan now has `defaultroute '0'` and metric 20, and
 >   mwan3 isn't running. So LTE is **not** a backup route at the moment;
 >   the §4 / 2026-10-02 failover design isn't what's configured (doc 17 §8).
+>   **Fixed the same night (doc 18):** `defaultroute 1` at cost 20 (fibre
+>   10), plus a hook that clears connection tracking when the fibre returns.
+>   In a simulated 60 s fibre cut, traffic moved to LTE in 8 s and back
+>   8 s after the cut ended, and LTE kept its default route afterwards (the
+>   §4-era "route vanish" didn't recur).
 
 > **Update 2026-10-13 (who holds which modem port):** **smstools3 (`smsd`)
 > now holds `/dev/ttyUSB0` permanently** (`keep_open = yes`) to receive and

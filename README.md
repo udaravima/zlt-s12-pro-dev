@@ -20,6 +20,8 @@ reproduce it. Each document has a "How obtained" section with the commands.
 | Modem as a peer | Root shell, dedicated NCM link to the router (~6–19 MB/s), modem-side tooling | [03](docs/03-interconnect.md), [05](docs/05-expansion.md) |
 | Full modem firmware dump | 128 MB NAND dumped over USB, md5-verified; method and pitfalls | [06](docs/06-fw-dump.md) |
 | WWAN data link | NCM dial path fixed; metric-based failover between PPPoE and LTE | [08](docs/08-wwan-ncm-data.md) |
+| **LTE failover, measured** | Fibre cut → LTE in 8 s, back 8 s after the fibre returns; a hook clears stale NAT entries on failback; a self-removing simulated-cut test (PPPoE frames dropped with an nftables netdev table) | [18](docs/18-lte-failover.md), [`scripts/`](scripts) |
+| **IoT and guest Wi-Fi** | Two extra networks in their own firewall zones: client isolation, one-way door from the LAN into IoT, per-zone DNS fence, cake speed caps (and the `upload`/`download` direction trap on a LAN bridge), guests cut off while on LTE, an IoT internet kill switch, per-device usage counters; and a finding: DNS-over-HTTPS had silently been missing since a factory reset, so DNS went out in plain text | [19](docs/19-home-networks.md), [`scripts/`](scripts) |
 | Modem serial ports | All five mapped from both ends: three AT channels and two binary streams (diagnostics, logs); one job per channel; and a trap where an unread AT port's backlog makes the next LTE dial fail with "Unsupported modem" | [17](docs/17-modem-serial-ports.md), [`scripts/`](scripts) |
 | Voice / SMS | AT channel, oFono on the modem, SIM and network behaviour | [07](docs/07-voice-sms.md) |
 | SMS gateway + persistent logs | smstools3 sends and receives SMS; SMS, system log and Asterisk call history kept across reboots | [13](docs/13-sms-and-persistent-logs.md) |
@@ -49,6 +51,8 @@ reproduce it. Each document has a "How obtained" section with the commands.
 | [15-rebuild-after-reset](docs/15-rebuild-after-reset.md) | Factory reset → working router: extroot, LuCI backup, package list, own builds, PBX, firewall, in that order and why |
 | [16-luci-phone-pages](docs/16-luci-phone-pages.md) | LuCI pages for the phone: status, SIP accounts and line settings, data sources, cost, security, the procd environment-compare bug, how to develop and test |
 | [17-modem-serial-ports](docs/17-modem-serial-ports.md) | The modem's serial ports: what each is, who uses which and why, the unread-port backlog trap, the check/apply script |
+| [19-home-networks](docs/19-home-networks.md) | IoT and guest Wi-Fi: zones and what each can reach, DNS fence and the missing DoH proxy, SQM speed caps, LTE guest block, kill switch, usage counters, limits |
+| [18-lte-failover](docs/18-lte-failover.md) | LTE as the fibre's backup: route costs + PPPoE keepalive, the failback hook, the simulated-cut test and timings, limits |
 | [debrief](docs/debrief.md) | From-the-beginning briefing |
 
 ## Phone port quick start

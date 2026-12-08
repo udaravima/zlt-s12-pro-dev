@@ -62,12 +62,18 @@ so du > df):
 
 287 packages installed. Notable space consumers (extras over base): luci
 bootstrap theme, collectd + luci_statistics, mwan3, usteer, upnpd, ddns,
-https-dns-proxy, wifi_schedule.
+wifi_schedule. (*Update 2026-12-08:* collectd/luci-app-statistics,
+luci-app-email and luci-theme-footstrap are no longer installed and were
+dropped from the package list on purpose; doc 19 §9.) (*Correction 2026-12-08:* this list used to include
+https-dns-proxy; it was true when written (2026-09/10), and the 2026-11-05
+reset removed the package (inferred: it is absent from the 2026-11-17 list)
+and only its config file survived. It was reinstalled on 2026-12-08; until
+then all DNS went to 8.8.8.8 in plain text. Doc 19 §2.)
 
 **Cleanup candidates** (biggest single win first):
 1. `luci-theme-bootstrap` static resources = 1.5 MB → remove/switch theme.
 2. `/etc/config/*.bak-*` files (firewall x2, network, https-dns-proxy).
-3. Question each heavy package (collectd/luci-statistics etc.).
+3. Question each heavy package (collectd/luci-statistics: done, dropped 2026-12-08).
 
 ## Kernel/filesystem capabilities (matters for the design)
 

@@ -35,6 +35,61 @@ The project outgrew its original goal. Timeline of scope:
 12. **Modem serial ports mapped** — what each of the modem's five ports is
    (three AT channels, two binary streams), matched from both ends, and one
    job per AT channel (doc 17).
+13. **LTE failover** — when the fibre goes, LTE carries the house; when it
+   comes back, traffic returns to the fibre (doc 18).
+14. **IoT and guest Wi-Fi** — two more networks next to the house's own,
+   each in its own firewall zone with speed caps, a DNS fence and usage
+   counters; guests are shut off while on LTE; found and fixed on the way:
+   DNS-over-HTTPS had been missing since the 2026-11-05 reset (doc 19).
+
+## Current state: IoT and guest networks (2026-12-08, built live; phone tests pending)
+
+- **Networks:** `Home_Things` (IoT; 2.4 GHz, WPA2) on `192.168.20.0/24`
+  and `Home_Guest` (2.4 + 5 GHz, WPA3/WPA2 mixed, one password) on
+  `192.168.30.0/24`. DHCP `.100`–`.249`; leases 12 h IoT, 2 h guest. Client
+  isolation on both. Passwords are generated on the router: LuCI → Network →
+  Wireless.
+- **Firewall:** zones `iot` and `guest`, input and forward `REJECT`.
+  Forwardings only `iot → wan`, `guest → wan`, `lan → iot` (one-way door for
+  Home Assistant later). Per-zone DNS redirect and DoT block. Guests are
+  blocked while traffic would leave on LTE; `Block-IoT-internet` kill switch
+  exists, off.
+- **Speed caps (SQM, cake):** measured fibre about 96 Mbit/s down, 47 up.
+  Guest 30 down / 10 up (shared fairly per guest), IoT 5 / 2. In the
+  sqm config, `upload` on a LAN bridge means the clients' download.
+- **DNS correction:** `https-dns-proxy` was found missing (inferred: removed
+  by the 2026-11-05 reset), so all DNS went in plain text to `8.8.8.8` until 2026-12-08. Now
+  reinstalled (Cloudflare security `#5053`, Quad9 `#5054`), `8.8.8.8` gone.
+  The DNS lookup over LTE in doc 18's test was therefore also plain-text.
+- **Usage:** `nlbwmon` covers both zones; database on `/srv/nlbwmon` (survives
+  reboots).
+- **Not done:** a real phone on each network (doc 19 §8, all rows pending);
+  a reboot test (not allowed); shaping under real load; guests can look up
+  `.lan` names; IPv4 only.
+- `scripts/router_networks.sh status | apply` (apply detached when on Wi-Fi;
+  doc 19 §3). Rebuild: doc 15 step 7b.
+
+## Current state: LTE failover (2026-11-18, tested live)
+
+- **Route costs:**
+  - fibre (PPPoE) at cost 10, LTE at cost 20 (`defaultroute 1`);
+  - PPPoE's own keepalive (5 missed LCP echoes, 1 s apart) drops the
+    fibre's route when the fibre goes;
+  - re-dialling brings it back.
+  - A hook clears connection tracking when the fibre returns, so nothing
+    stays stuck on LTE's address.
+- **Simulated 60 s fibre cut** (PPPoE frames dropped on `wan.20`, self-
+  removing):
+  - failover in **8 s**;
+  - LTE worked (ping and DNS);
+  - failback **8 s** after the cut ended;
+  - LTE's default route survived (the Oct "route vanish" didn't recur).
+  - A LAN PC saw 8 s of silence going over and about 1 s coming back.
+- **LTE is slow here** (130 ms to 9 s round trips), so it keeps the house
+  connected but not fast.
+- **Doesn't catch:** "fibre up but the ISP dead" (that needs mwan3-style
+  health checks; mwan3 is installed but off).
+- `scripts/router_lte_failover.sh status | apply | test SECS` (doc 18).
 
 ## Current state: modem ports (2026-11-18)
 
@@ -58,9 +113,9 @@ The project outgrew its original goal. Timeline of scope:
   - Recovered by hand. Switching the reports off fixed it for good: the
     setting is modem-wide.
   - A re-dial while smsd runs then came up in 12 s.
-- **Also found, not changed:** LTE isn't a backup route right now
-  (`defaultroute 0`, mwan3 not running), so a fibre outage takes the house
-  offline (doc 17 §8).
+- **Also found:** LTE wasn't a backup route (`defaultroute 0`, mwan3 not
+  running), so a fibre outage took the house offline (doc 17 §8). Fixed
+  the same night; see "LTE failover" above (doc 18).
 
 ## Current state: rebuild runbook + package cleanup (2026-11-17)
 
@@ -304,6 +359,8 @@ repositioning toward Mobitel LTE coverage.
 | `15-rebuild-after-reset.md` | Factory reset → working router: why the order is extroot → backup → packages → own builds → PBX → firewall, the runbook with commands, what each script was tested with, the package list and the 2026-11-17 Asterisk cleanup |
 | `16-luci-phone-pages.md` | LuCI Services → Phone: what the status page, the SIP accounts page and the line form show, where each value comes from, cost per refresh, security, the procd bug that kept settings from reaching the daemon, developing and testing |
 | `17-modem-serial-ports.md` | The modem's five serial ports: what each one is (matched from both ends), who uses which and why, the trap where an unread AT port poisons the next dial, recovering a dial that gave up, the check/apply script, and the finding that LTE isn't a backup route |
+| `19-home-networks.md` | IoT and guest Wi-Fi: what each network can reach, the zone and DNS design, the `https-dns-proxy` outage and fix, SQM speed caps (units and direction trap), LTE guest block, kill switch, usage counters, re-pairing gadgets, tests (phone tests pending), limits |
+| `18-lte-failover.md` | LTE as the fibre's backup: how route costs and PPPoE's keepalive do the switch, the failback hook, the simulated-cut test and its timings (router and LAN), limits (ISP-side failures, slow LTE, inbound, data use), why not mwan3 yet |
 | `debrief.md` | From-the-beginning briefing: status, stories, decisions, open items |
 
 ## Artifacts
@@ -312,7 +369,8 @@ repositioning toward Mobitel LTE coverage.
 - `scripts/` — `modem_send.py` (modem-side streamer),
   `router_dump_mtd.sh` (dump orchestrator), `modem_bench.py` (throughput),
   `router_fw_audit.sh` / `router_fw_provision.sh` (firewall check-up and
-  provisioning, doc 14), `router_extroot.sh`, `router_packages.sh` +
+  provisioning, doc 14), `router_networks.sh` (IoT and guest networks,
+  doc 19), `router_extroot.sh`, `router_packages.sh` +
   `router-packages.txt` (rebuild after a reset, doc 15), `router_hep.sh`
   (SIP capture to sngrep, doc 12 §7.1)
 - `fxs/` — RJ11 phone port: kernel modules (`kmod-slic-mt7621/`),

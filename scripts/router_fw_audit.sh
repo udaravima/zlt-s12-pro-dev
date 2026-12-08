@@ -122,6 +122,32 @@ for i in $(ubus call network.interface dump | jsonfilter -e '@.interface[@.up=tr
 	esac
 done
 
+section "IoT and guest networks (isolation)"
+for zn in iot guest; do
+	Z=$(sec_by_name zone "$zn")
+	if [ -z "$Z" ]; then
+		say WARN "no firewall zone '$zn' (router_networks.sh apply creates it)"
+		continue
+	fi
+	for o in input forward; do
+		v=$(uci -q get "firewall.$Z.$o")
+		if zone_policy_ok "$v"; then say PASS "zone $zn $o $v"
+		else say FAIL "zone $zn $o is '${v:-unset}' (want REJECT): $zn devices could reach the router or other networks"; fi
+	done
+done
+# forwardings that let iot or guest reach the owner's LAN, or guest reach iot
+bad=0
+for f in $(uci -X show firewall | sed -n "s/^firewall\.\([^.=]*\)=forwarding\$/\1/p"); do
+	[ "$(uci -q get "firewall.$f.enabled")" = 0 ] && continue
+	pair="$(uci -q get "firewall.$f.src")>$(uci -q get "firewall.$f.dest")"
+	case $pair in
+	iot'>lan' | guest'>lan' | guest'>iot')
+		bad=1
+		say FAIL "forwarding $pair (firewall.$f) is enabled: it exposes the owner's/IoT devices" ;;
+	esac
+done
+[ $bad = 0 ] && say PASS "no enabled forwarding iot>lan, guest>lan or guest>iot"
+
 section "Holes punched from the WAN"
 pf=0
 for s in $(uci -X show firewall | sed -n "s/^firewall\.\([^.=]*\)=redirect\$/\1/p"); do

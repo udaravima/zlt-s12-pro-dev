@@ -86,6 +86,12 @@ committed:
 - **At every later boot:** an equally guarded block in `/etc/rc.local`,
   inserted before its `exit 0`. `rc.local` is in the sysupgrade backup.
 
+The same trap bites `scripts/router_networks.sh apply` (doc 19 §3): it refuses
+to run while `uci changes` is non-empty. Look at the staged changes first; if
+they are only that `wwan` line, follow the rule above (revert it only when
+`wwan` is already committed in the wan zone, otherwise commit it). Never run a
+blanket `uci revert firewall` on a router whose `wwan` isn't committed yet.
+
 This is worth reporting upstream: OpenWrt's ramips `02_network`, branch
 `tozed,zlt-s12-pro`. Not filed yet.
 
@@ -197,6 +203,28 @@ Verified live on 2026-11-15 by running the audit.
 The backup `.tar.gz` contains the nginx TLS private keys and the SIP
 passwords (`pjsip_secrets.conf`). **Store it like a password.**
 
+## 5b. Added 2026-12-08: the `iot` and `guest` zones (doc 19)
+
+Two new zones, both with input and forward `REJECT`, were added next to
+`lan` and `wan`. Doors that exist: forwardings `iot → wan`, `guest → wan` and
+`lan → iot` (one way: your devices reach IoT, not the reverse), DHCP and DNS
+to the router, per-zone copies of the DNS redirect and the DoT (853) block,
+`Block-Guest-on-LTE`, and a disabled kill switch `Block-IoT-internet`.
+Everything is built by `scripts/router_networks.sh apply`; doc 19 has the
+reasoning, the table of who reaches what, and the tests.
+
+**New in `router_fw_audit.sh`:** a section "IoT and guest networks
+(isolation)". It FAILs if either zone's input or forward policy is not
+`REJECT`, or if any enabled forwarding goes `iot → lan`, `guest → lan` or
+`guest → iot` (every forwarding is scanned, not only the named ones, so a
+stray one added in LuCI is caught). It WARNs if a zone doesn't exist yet.
+Result on 2026-12-08: 0 FAIL, the same 6 WARNs as before.
+
+One trap carried over: `apply` refuses to run while `uci changes` is
+non-empty, because the boot-time `board.d` duplicate (§3) leaves staged
+firewall changes after every reboot, and committing them would write the
+duplicate into the config.
+
 ## 6. Considered and deliberately left alone
 
 - **`drop_invalid`, strict `rp_filter`.** Little gain behind a REJECT
@@ -205,10 +233,10 @@ passwords (`pjsip_secrets.conf`). **Store it like a password.**
 - **WAN ping (`Allow-Ping`).** A stock rule, useful for the ISP's
   diagnostics. It reveals only that something is there, which CGNAT already
   shows.
-- **LAN zone input `ACCEPT`, no guest Wi-Fi.** Changing either is a network
-  redesign, not hardening. Worth it if untrusted devices (IoT, visitors)
-  join the Wi-Fi: a guest network in its own zone, with DNS and DHCP only
-  to the router.
+- **LAN zone input `ACCEPT`.** Changing it is a network redesign, not
+  hardening. *Update 2026-12-08:* the other half of this item, a guest
+  network in its own zone with DNS and DHCP only to the router, now exists,
+  with an IoT zone too (§5b, doc 19).
 - **DNS-over-HTTPS** isn't blocked; only DoT (853) is. Blocking DoH needs
   IP lists, which is policy, not security.
 - **Installed but idle packages** (snmpd, emailrelay, openvpn, clamav): not
@@ -223,7 +251,7 @@ passwords (`pjsip_secrets.conf`). **Store it like a password.**
    show no unsaved change after boot, and the zone should still list 6
    networks.
 3. Report the `02_network` bug upstream (§3).
-4. A guest Wi-Fi zone, if untrusted devices ever join (§6).
+4. ~~A guest Wi-Fi zone~~: done 2026-12-08, with an IoT zone (§5b, doc 19).
 
 ## How obtained
 

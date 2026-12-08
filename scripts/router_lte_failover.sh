@@ -1,0 +1,279 @@
+#!/bin/sh
+# Runs ON THE ROUTER (OpenWrt 25.x, BusyBox ash).
+#
+# LTE as the fibre's backup: when the fibre (PPPoE) goes down, the house's
+# traffic moves to LTE; when the fibre comes back, it moves back (doc 18).
+#
+#   status        routes, costs, the hook, and which link carries traffic now
+#                 (read-only; the default)
+#   apply         give LTE a standby default route, install the failback
+#                 hook, the noise-proof modem identify script and the
+#                 standby watchdog; backs up first
+#   test [SECS]   simulate a fibre cut for SECS seconds (default 60), watch
+#                 the switch both ways, and report. The cut removes itself
+#                 after SECS even if this session dies.
+#
+#   /usr/bin/ssh root@<router> sh -s < scripts/router_lte_failover.sh
+#   /usr/bin/ssh root@<router> 'sh -s -- apply' < scripts/router_lte_failover.sh
+#   /usr/bin/ssh root@<router> 'sh -s -- test 60' < scripts/router_lte_failover.sh
+#
+# How it works: two default routes with different costs (metrics).
+# - The fibre's route costs 10 and LTE's costs 20, so while both exist,
+#   everything takes the fibre and LTE carries nothing.
+# - pppd sends the ISP an LCP echo every second and gives up after 5 missed
+#   replies (OpenWrt's default keepalive "5 1"). Then netifd removes the
+#   fibre's route, and LTE's is the only one left: failover in ~5 s.
+# - netifd keeps re-dialling PPPoE. When the fibre answers again, its cheaper
+#   route returns and wins: failback.
+# - Connections opened over LTE would keep LTE's address after failback and
+#   stall. The hook (/etc/hotplug.d/iface/25-lte-failback) clears connection
+#   tracking when the fibre comes up, so every device reconnects over the
+#   fibre at once. When the fibre goes, the kernel already drops the
+#   connections that used it.
+#
+# Keeping LTE standing by (found 2026-12-07, after a reboot left LTE dead
+# for 9 hours):
+# - netifd's dial first asks the modem its maker (AT+CGMI, via
+#   /etc/gcom/getcardinfo.gcom) and takes the FIRST line back as the answer.
+#   A leftover unsolicited line on the dial port (+CRING from a call, +CREG)
+#   becomes the "maker", the dial fails "Unsupported modem" and netifd marks
+#   LTE unavailable. The replacement script skips such lines.
+# - netifd never retries after that. /usr/sbin/lte-standby (cron, every
+#   5 min) re-dials if LTE is down for any reason. To keep LTE down on
+#   purpose, set network.wwan.auto=0 (a plain ifdown is undone in 5 min).
+#
+# What it doesn't catch: the fibre and PPPoE staying up while the ISP
+# beyond them is broken. That needs ping-based health checks (mwan3, which
+# is installed but off; doc 18).
+
+FIBRE=slt_internet_wan LTE=wwan LTE_METRIC=20
+HOOK=/etc/hotplug.d/iface/25-lte-failback
+TEST_TABLE=lte_failover_test
+GCOM=/etc/gcom/getcardinfo.gcom
+WATCH=/usr/sbin/lte-standby
+CRON='*/5 * * * * /usr/sbin/lte-standby'
+problems=0
+
+say() { printf '%s\n' "$*"; }
+warn() { say "WARN: $*"; problems=$((problems + 1)); }
+die() { say "ERROR: $*" >&2; exit 1; }
+up() { ifstatus "$1" 2>/dev/null | grep -q '"up": true'; }
+now_dev() { ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1; }
+defaults() {	# "device metric" for each IPv4 default route
+	ip -4 route show default | awk '{d = m = "-"; for (i = 1; i < NF; i++) { if ($i == "dev") d = $(i + 1); if ($i == "metric") m = $(i + 1) } print d, m }'
+}
+fibre_dev() { ifstatus "$FIBRE" 2>/dev/null | sed -n 's/.*"l3_device": "\([^"]*\)".*/\1/p'; }
+lte_dev() { ifstatus "${LTE}_4" 2>/dev/null | sed -n 's/.*"l3_device": "\([^"]*\)".*/\1/p'; }
+lte_has_default() { d=$(lte_dev); [ -n "$d" ] && defaults | grep -q "^$d "; }
+
+status() {
+	fm=$(uci -q get network.$FIBRE.metric); lm=$(uci -q get network.$LTE.metric)
+	dr=$(uci -q get network.$LTE.defaultroute)
+	say "fibre ($FIBRE): $(up $FIBRE && echo up || echo DOWN), cost ${fm:-0}"
+	say "LTE ($LTE, address on ${LTE}_4): $(up ${LTE}_4 && echo up || echo DOWN), cost ${lm:-0}, defaultroute ${dr:-1 (default)}"
+	say "default routes (device cost):"
+	defaults | sed 's/^/  /'
+	d=$(now_dev)
+	case "$d" in
+	"$(fibre_dev)") say "traffic now goes over: the fibre ($d)" ;;
+	"$(lte_dev)") say "traffic now goes over: LTE ($d)" ;;
+	*) say "traffic now goes over: ${d:-nothing}" ;;
+	esac
+	[ "$dr" = 0 ] && warn "LTE has defaultroute 0: it can never take over (apply fixes this)"
+	[ -n "$fm" ] && [ -n "$lm" ] && [ "$lm" -le "$fm" ] && warn "LTE's cost ($lm) isn't above the fibre's ($fm): LTE could carry traffic while the fibre is up"
+	if up ${LTE}_4 && [ "$dr" != 0 ] && ! lte_has_default; then
+		warn "LTE is up but has no default route: no failover until it re-dials (doc 18, 'route vanish')"
+	fi
+	up ${LTE}_4 || warn "LTE is DOWN: if the fibre fails now, the house goes offline ($(ifstatus $LTE | grep -q '"available": false' && echo 'marked unavailable after a failed dial' || echo 'not marked unavailable'))"
+	[ -x "$HOOK" ] && say "failback hook: installed" || warn "failback hook $HOOK missing"
+	grep -q 'goto plus' "$GCOM" 2>/dev/null && say "modem identify script: noise-proof version" || warn "$GCOM is the stock version: a leftover +CRING/+CREG line can fail the dial (apply fixes this)"
+	[ -x "$WATCH" ] && grep -qF "$CRON" /etc/crontabs/root 2>/dev/null && say "standby watchdog: installed (every 5 min)" || warn "standby watchdog missing: a failed LTE dial is never retried (apply fixes this)"
+	for f in "$HOOK" "$GCOM" "$WATCH" /etc/crontabs/root; do
+		grep -qx "$f" /etc/sysupgrade.conf 2>/dev/null || warn "$f isn't in /etc/sysupgrade.conf, so a backup won't keep it"
+	done
+	/etc/init.d/mwan3 enabled 2>/dev/null && warn "mwan3 is enabled: its policies would override this route-cost failover"
+	[ "$problems" -eq 0 ] && say "OK: LTE stands by for the fibre" || say "$problems problem(s)"
+	return "$problems"
+}
+
+write_hook() {
+	cat > "$HOOK.new" <<'EOF'
+#!/bin/sh
+# Installed by scripts/router_lte_failover.sh (doc 18): LTE backs up the fibre.
+# The switch itself is two default routes with different costs. This hook
+# only clears connection tracking when the fibre comes back, so connections
+# opened over LTE (which would keep LTE's address and stall) are re-made
+# over the fibre at once. It also logs both directions.
+[ "$INTERFACE" = slt_internet_wan ] || exit 0
+case "$ACTION" in
+ifup)
+	logger -t lte-failover "fibre up: traffic back on the fibre; clearing connection tracking"
+	[ -e /proc/net/nf_conntrack ] && echo f > /proc/net/nf_conntrack
+	;;
+ifdown)
+	logger -t lte-failover "fibre down: traffic moves to LTE if it's up"
+	;;
+esac
+exit 0
+EOF
+	chmod 755 "$HOOK.new" && mv "$HOOK.new" "$HOOK"
+}
+
+write_gcom() {
+	cat > "$GCOM.new" <<'EOF'
+opengt
+ set com 115200n81
+ set comecho off
+ set senddelay 0.02
+ waitquiet 1 0.2
+ flash 0.1
+ let n=0
+ send "AT+CGMI^m"
+:next
+ let n=n+1
+ if n > 12 goto fail
+ get 1 "^j" $s
+ if len($s) < 3 goto next
+ if $left($s,2) = "OK" goto next
+ if $left($s,2) = "AT" goto next
+ if $left($s,1) = "+" goto plus
+ if len($s) < 5 goto found
+ if $left($s,4) = "RING" goto next
+ if len($s) < 6 goto found
+ if $left($s,5) = "ERROR" goto next
+ goto found
+:plus
+ if len($s) < 6 goto next
+ if $left($s,5) = "+CGMI" goto found
+ goto next
+:found
+ print $s
+ exit 0
+:fail
+ exit 1
+EOF
+	chmod 644 "$GCOM.new" && mv "$GCOM.new" "$GCOM"
+}
+
+write_watch() {
+	cat > "$WATCH.new" <<'EOF'
+#!/bin/sh
+# Installed by scripts/router_lte_failover.sh (doc 18), run by cron every
+# 5 min. netifd never retries an LTE dial that fails at setup, so one bad
+# dial (e.g. at boot) would leave the fibre without a backup until someone
+# notices. This re-dials when LTE is down. To keep LTE down on purpose:
+# uci set network.wwan.auto=0 (or disabled=1) && uci commit network.
+I=wwan
+[ "$(uci -q get network.$I.disabled)" = 1 ] && exit 0
+[ "$(uci -q get network.$I.auto)" = 0 ] && exit 0
+[ -e "$(uci -q get network.$I.device)" ] || exit 0	# modem not attached
+st=$(ifstatus $I) || exit 0
+case "$st" in *'"up": true'*|*'"pending": true'*) exit 0 ;; esac
+logger -t lte-failover "LTE standby is down; re-dialling"
+case "$st" in *'"available": false'*)
+	. /lib/netifd/netifd-proto.sh; proto_set_available $I 1 ;;
+esac
+ifup $I
+EOF
+	chmod 755 "$WATCH.new" && mv "$WATCH.new" "$WATCH"
+}
+
+apply() {
+	[ -z "$(uci changes network)" ] || die "network has uncommitted changes (uci changes network); won't commit someone else's edits"
+	uci -q get network.$LTE >/dev/null || die "no network.$LTE"
+	fm=$(uci -q get network.$FIBRE.metric)
+	[ -n "$fm" ] || die "the fibre ($FIBRE) has no metric; set one (doc 08 §4) before adding a second default route"
+	[ "$LTE_METRIC" -gt "$fm" ] || die "LTE's cost $LTE_METRIC must be above the fibre's $fm"
+	b=/root/backups/lte-failover-$(date +%Y%m%d-%H%M%S)-$$
+	mkdir -p "$b" && cp -p /etc/config/network /etc/sysupgrade.conf "$b/" || die "backup to $b failed"
+	for f in "$HOOK" "$GCOM" "$WATCH" /etc/crontabs/root; do [ -e "$f" ] && cp -p "$f" "$b/"; done
+	say "backup: $b"
+
+	write_hook
+	say "hook: $HOOK installed"
+	write_gcom
+	say "modem identify script: $GCOM replaced (skips leftover +CRING/+CREG lines)"
+	write_watch
+	grep -qF "$CRON" /etc/crontabs/root 2>/dev/null || { echo "$CRON" >> /etc/crontabs/root; /etc/init.d/cron restart; }
+	say "standby watchdog: $WATCH, run by cron every 5 min"
+	for f in "$HOOK" "$GCOM" "$WATCH" /etc/crontabs/root; do
+		grep -qx "$f" /etc/sysupgrade.conf || echo "$f" >> /etc/sysupgrade.conf
+	done
+	say "all four kept by backups (/etc/sysupgrade.conf)"
+
+	if [ "$(uci -q get network.$LTE.defaultroute)" != 1 ] || [ "$(uci -q get network.$LTE.metric)" != "$LTE_METRIC" ]; then
+		uci set network.$LTE.defaultroute=1
+		uci set network.$LTE.metric=$LTE_METRIC
+		uci commit network
+		say "LTE: defaultroute 1, cost $LTE_METRIC; re-dialling so the route is added"
+		ifup $LTE
+		i=0
+		while [ $i -lt 90 ]; do
+			sleep 3; i=$((i + 3))
+			lte_has_default && break
+			# a dial that read junk marks the interface unavailable (doc 17 §4)
+			ifstatus $LTE | grep -q '"available": false' && {
+				. /lib/netifd/netifd-proto.sh; proto_set_available $LTE 1; ifup $LTE; }
+		done
+		lte_has_default && say "LTE: default route added after ${i}s" || warn "LTE has no default route after ${i}s; old config in $b"
+	else
+		say "LTE: already defaultroute 1, cost $LTE_METRIC"
+	fi
+	say ""
+	status
+}
+
+test_cut() {
+	secs=${1:-60}
+	case "$secs" in *[!0-9]* | "") die "test: SECS must be a number" ;; esac
+	[ "$secs" -ge 20 ] && [ "$secs" -le 600 ] || die "test: SECS must be 20..600"
+	up $FIBRE || die "the fibre is down already"
+	lte_has_default || die "LTE has no default route; run apply first"
+	dev=$(uci -q get network.$FIBRE.device)
+	[ -n "$dev" ] || die "no device for $FIBRE"
+	command -v nft >/dev/null || die "no nft"
+	t0=$(date +%s)
+	say "$(date +%T) cutting the fibre for ${secs}s: dropping PPPoE frames arriving on $dev"
+	# the same thing a fibre cut does to pppd: no replies, discovery included
+	nft -f - <<EOF || die "couldn't add the test table"
+table netdev $TEST_TABLE {
+	chain in {
+		type filter hook ingress device "$dev" priority -500; policy accept;
+		ether type { 0x8863, 0x8864 } drop
+	}
+}
+EOF
+	# restore even if this session dies
+	( trap '' HUP; sleep "$secs"; nft delete table netdev $TEST_TABLE 2>/dev/null ) >/dev/null 2>&1 &
+	fo="" fb="" checked=""
+	while :; do
+		sleep 2; t=$(( $(date +%s) - t0 )); d=$(now_dev)
+		if [ -z "$fo" ] && [ "$d" = "$(lte_dev)" ]; then
+			fo=$t; say "$(date +%T) +${t}s failover: traffic on LTE ($d)"
+		fi
+		if [ -n "$fo" ] && [ -z "$checked" ]; then
+			checked=1
+			ping -c 3 -W 3 1.1.1.1 >/dev/null 2>&1 && say "  ping 1.1.1.1 over LTE: ok" || warn "ping 1.1.1.1 over LTE failed"
+			nslookup openwrt.org 127.0.0.1 >/dev/null 2>&1 && say "  DNS (router's resolver) over LTE: ok" || warn "DNS lookup over LTE failed"
+		fi
+		if [ "$t" -ge "$secs" ] && [ -z "$fb" ] && up $FIBRE && [ "$d" = "$(fibre_dev)" ]; then
+			fb=$t; say "$(date +%T) +${t}s failback: traffic on the fibre ($d), $((t - secs))s after the cut ended"; break
+		fi
+		[ "$t" -ge $((secs + 180)) ] && { warn "the fibre isn't back 180 s after the cut ended"; break; }
+	done
+	nft delete table netdev $TEST_TABLE 2>/dev/null
+	[ -n "$fo" ] || warn "traffic never moved to LTE"
+	sleep 3
+	lte_has_default && say "LTE default route still there after failback: ok" ||
+		warn "LTE lost its default route after the fibre came back ('route vanish', doc 18)"
+	logread -e lte-failover | tail -n 4
+	say ""
+	status
+}
+
+case "${1:-status}" in
+status) status ;;
+apply) apply ;;
+test) test_cut "$2" ;;
+*) die "usage: $0 [status|apply|test [SECS]]" ;;
+esac

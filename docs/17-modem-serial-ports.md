@@ -187,6 +187,25 @@ answered `+CREG: 0,…`. smsd stopped logging `+CREG` lines from then on.
   worked on 2026-11-14. *Not tested:* the modem restarting on its own while
   the router stays up.
 
+> **Update 2026-12-07: the boot assumption above was wrong, and the dial
+> failed at a reboot.** A router reboot does **not** restart the modem: after
+> the reboot the router had been up 9 h and the modem 5.2 days (`adb shell
+> cat /proc/uptime`). So the backlog survives the reboot. At 12:15 the boot
+> dial read `+CRING:` (an incoming-call ring report) as the maker, failed
+> "Unsupported modem", and LTE stayed dead for 9 hours. Ring reports can't be
+> switched off like `+CREG`: on `ttyUSB3`, `AT+CRC?` answers `+CME ERROR: 4`,
+> and they arrive anyway.
+>
+> **Fixes (doc 18 §2b), both installed by `router_lte_failover.sh apply`:**
+> 1. `/etc/gcom/getcardinfo.gcom` now reads the reply line by line and skips
+>    lines starting with `+` (except `+CGMI`), `RING`, `AT`, `OK` and
+>    `ERROR`. It also drains longer (`waitquiet 1 0.2`). Test: with an
+>    `AT+CREG?` reply injected in front of the answer, the stock script
+>    returned `+creg:` and the new one `spreadtrum`. Clean port: both
+>    `spreadtrum`.
+> 2. `/usr/sbin/lte-standby` runs from cron every 5 min. It re-dials when
+>    LTE is down, so a failed dial no longer waits for someone to notice.
+
 ## 5. Using a port by hand
 
 Use `ttyUSB0`. `sms_tool` (package `sms-tool`; it isn't in
@@ -248,6 +267,11 @@ README's 2026-10-02 decision describes a metric-based backup (metric 50).
 That isn't the current config: metric 20, no default route. This may be
 deliberate, for example to keep data use off the SIM. It hasn't been
 changed; it needs the owner's decision.
+
+**Update 2026-11-18, later the same night:** the owner decided LTE must take
+over when the fibre goes and hand back when it returns. Done and tested in
+**doc 18**: `defaultroute 1` at cost 20, plus a failback hook. Failover took
+8 s, and failback came 8 s after the fibre returned.
 
 ## How obtained
 

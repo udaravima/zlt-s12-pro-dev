@@ -11,6 +11,8 @@ packages back". It ties together scripts written separately:
 | Firewall, SSH, nginx hardening | [`scripts/router_fw_provision.sh`](../scripts/router_fw_provision.sh), then the audit | 14 |
 | Optional: live SIP capture to sngrep (HEP) | [`scripts/router_hep.sh`](../scripts/router_hep.sh) | 12 §7.1 |
 | Modem ports: the LTE dial and SMS each on their own AT channel | [`scripts/router_modem_ports.sh`](../scripts/router_modem_ports.sh) | 17 |
+| LTE takes over when the fibre goes, and hands back | [`scripts/router_lte_failover.sh`](../scripts/router_lte_failover.sh) | 18 |
+| IoT and guest networks: Wi-Fi, firewall zones, DNS, speed caps, usage counters | [`scripts/router_networks.sh`](../scripts/router_networks.sh) | 19 |
 
 Written 2026-11-17. **Each script was tested on the live router or on
 stand-in folders, but the full sequence has not been run end to end**,
@@ -43,8 +45,12 @@ The order is a chain: each step needs the one before it.
 4. **The PBX setup comes after the packages**, because it reads the restored
    `ari.conf` to decide whether to install ARI. It also keeps the restored
    SIP passwords.
-5. **The firewall comes last.** It hardens SSH, and you need working SSH
+5. **The firewall comes next.** It hardens SSH, and you need working SSH
    access to do everything before it.
+6. **The IoT and guest networks come after the firewall script** (and after
+   the packages: they need the SQM and DNS-over-HTTPS packages). They copy
+   two rules the firewall script creates, and stop with a message if those
+   are missing. Re-run the audit afterwards so it checks them too.
 
 ## 2. The runbook
 
@@ -184,6 +190,20 @@ reset *without* the backup gets the stock board script's wwan on
 LTE link and restarts smsd, which takes about a minute. Doc 17 explains the
 map and the dial trap that `apply` guards against.
 
+### Step 6b — LTE failover
+
+```sh
+/usr/bin/ssh $R 'sh -s' < scripts/router_lte_failover.sh            # expect "OK: LTE stands by for the fibre"
+/usr/bin/ssh $R 'sh -s -- apply' < scripts/router_lte_failover.sh   # only if it reports a problem
+/usr/bin/ssh $R 'sh -s -- test 60' < scripts/router_lte_failover.sh # optional: a 60 s simulated fibre cut
+```
+
+The backup brings back wwan's `defaultroute 1` / cost 20 (`/etc/config/network`)
+and the failback hook (listed in `/etc/sysupgrade.conf`). A reset *without* the
+backup has neither. `apply` re-dials LTE once. `test` drops the internet for
+about 8 s at the start, runs the house on slow LTE for the rest of the cut,
+then switches back (doc 18).
+
 ### Step 7 — firewall
 
 ```sh
@@ -194,6 +214,42 @@ map and the dial trap that `apply` guards against.
 
 Open a **second** SSH session before closing the first: the provisioning
 switches SSH to key-only (doc 14 §4.2).
+
+### Step 7b — the IoT and guest networks (after the firewall)
+
+```sh
+/usr/bin/scp -O scripts/router_networks.sh $R:/tmp/
+/usr/bin/ssh $R 'setsid sh /tmp/router_networks.sh apply > /tmp/networks-apply.log 2>&1 < /dev/null &'
+# a minute later:
+/usr/bin/ssh $R 'cat /tmp/networks-apply.log'      # expect "OK: three networks in place"
+```
+
+Run it **detached** when you're on the router's Wi-Fi: its last step
+reloads Wi-Fi, which cuts the SSH session (doc 19 §3). It needs the packages
+from step 4. `sqm-scripts`, `kmod-sched-cake` and `kmod-ifb` are
+required: `apply` stops before changing anything if one is missing
+(`https-dns-proxy` is needed only for the DNS part, see the last bullets; all
+are in `router-packages.txt`). It also stops, naming step 7, if the firewall
+script's `Intercept-DNS-to-router` redirect or `Block-external-DoT-853` rule
+doesn't exist yet. It refuses while `uci changes` is non-empty: look at them
+with `uci changes` before deciding anything; doc 14 §3 explains the staged
+`wwan` line you may see on a fresh reset (never a blanket
+`uci revert firewall`).
+
+- *If the LuCI backup is from after 2026-12-08*, it already holds both
+  networks and their Wi-Fi passwords, and `apply` only fills in what's
+  missing. Your gadgets reconnect on their own.
+- *If not* (or after a reset without the backup), `apply` creates the
+  networks and **generates new passwords**: every guest and IoT device must
+  rejoin, and each smart gadget must be re-paired (doc 19 §7).
+- Without `https-dns-proxy` running, `apply` keeps `8.8.8.8` as DNS upstream
+  on purpose (removing it would kill DNS) and says so; install and start the
+  proxy, then run `apply` again. A rebuild without the proxy means plain-text
+  DNS, which is what the house had from 2026-11-05 to 2026-12-08.
+- **Why it runs after step 7.** It copies the DNS redirect and DoT-block
+  rules that the firewall script creates, so on a reset without a backup
+  they don't exist before step 7. Re-run the firewall audit after this step
+  (`router_fw_audit.sh`) so it checks the new zones too.
 
 ### Step 8 — check that it works for you
 
@@ -217,6 +273,8 @@ switches SSH to key-only (doc 14 §4.2).
 | `router_fw_provision.sh` | doc 14 §4.3 | live `--apply` |
 | `router_hep.sh` | on copies of the two files: a second `on` changes nothing; `off` restores `modules.conf` byte for byte; your own `noload` of `res_pjsip_history` is kept; an unexpected `hep.conf` layout → both files restored; owner and mode kept. Live: `on`, then an Asterisk restart (doc 12 §7.1) | a router reboot; coming back through a backup restore |
 | `router_modem_ports.sh` | 2026-11-18, live: `status` flagged the shared `ttyUSB4` (exit 1); `apply` moved wwan, restarted smsd, and backed up both files; the first dial failed on the backlog trap and was recovered by hand (doc 17 §4); a second re-dial came up in 12 s; `status` then `OK` (exit 0) | `apply` on a freshly reset router; a reboot |
+| `router_lte_failover.sh` | 2026-11-18, live: `status` flagged `defaultroute 0` and the missing hook; `apply` backed up, installed the hook, re-dialled LTE (route in 12 s); `test 60`: failover 8 s, LTE ping + DNS OK, failback 8 s after the cut, LTE route kept; a LAN PC's pings confirmed it (doc 18 §3) | `apply` on a freshly reset router; a reboot; a real fibre unplug |
+| `router_networks.sh` | 2026-12-08, live: `status` before (36 WARNs, nothing changed), `apply` detached (backup, networks, firewall, DNS, SQM, nlbwmon), `status` after: 158 checks, `OK`; a second `apply` changed and reloaded nothing; a PC pinging the router saw no loss (doc 19 §8) | `apply` on a freshly reset router; a reboot; the LTE-down and failed-DoH paths; real client devices |
 
 The stand-in run for `router_extroot.sh`, on the router:
 
@@ -233,8 +291,11 @@ under `/overlay/` instead.
 
 `scripts/router-packages.txt` lists what was explicitly added on top of the
 firmware image. That means `/etc/apk/world` minus the firmware's own
-`/rom/etc/apk/world`: 126 packages on 2026-11-17, plus 3 locally built ones
-as `# local:` comments.
+`/rom/etc/apk/world`: 126 packages on 2026-11-17 (130 on 2026-12-08: six
+added for doc 19, `https-dns-proxy`, `luci-app-https-dns-proxy`,
+`sqm-scripts`, `luci-app-sqm`, `kmod-sched-cake`, `kmod-ifb`; one Asterisk
+app added; three LuCI packages no longer installed, doc 19 §9), plus the
+locally built ones as `# local:` comments.
 
 Dependencies aren't listed, because apk resolves them again. To stop
 restoring a package, delete its line. Some entries are heavy for a 248 MB
@@ -264,7 +325,10 @@ call to 601 played to the end. Before-state:
    with `luci-app-slic-fxs` (doc 16). The r5 files are in
    `/root/backups/slic-fxs-r5-20261117-160223.tgz`.
 3. Take a fresh LuCI backup now: the last one predates the prune, the
-   firewall work and HEP.
+   firewall work, HEP and the IoT/guest networks (without it, a rebuild
+   generates new Wi-Fi passwords, step 7b).
+4. `router_networks.sh` was run live on 2026-12-08 (doc 19) but never on a
+   freshly reset router, and not across a reboot.
 
 ## How obtained
 

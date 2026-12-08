@@ -208,9 +208,12 @@ an Asterisk restart. The previous `world` and installed list are in
    Reproduce cleanly with `ifdown/ifup slt_internet_wan`, find the cause,
    then make the keepalive gateway-agnostic (it hardcodes the DHCP
    gateway). Until then: check `ip route show default` after every pppoe
-   restart. *2026-11-18:* wwan now has `defaultroute '0'`, metric 20, and
-   mwan3 isn't running, so there's no LTE default route at all and no
-   failover. That needs a decision (doc 17 §8).
+   restart. *2026-11-18:* wwan had `defaultroute '0'`, metric 20, and
+   mwan3 wasn't running, so there was no failover at all (doc 17 §8). The
+   owner decided LTE must take over. Now `defaultroute 1` at cost 20, plus a
+   failback hook. A simulated 60 s cut: over in 8 s, back 8 s after, and
+   LTE's route survived, so the route vanish didn't recur in that cycle
+   (doc 18). `router_lte_failover.sh status` warns if it ever does.
 1a. **Modem ports** (done 2026-11-18, doc 17): the LTE dial is on `ttyUSB3`
    and smsd on `ttyUSB4` with registration reports off. SMS receive
    re-tested after the move. Still open: a reboot.
