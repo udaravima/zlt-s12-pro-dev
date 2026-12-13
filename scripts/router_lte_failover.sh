@@ -109,12 +109,18 @@ status() {
 		if lte_data; then say "LTE passes data: ping out of $(lte_dev) answered"
 		else warn "LTE is up but passes NO data (ping out of $(lte_dev) failed): if the fibre fails now, the house goes offline. The watchdog re-dials after two misses; or: ifup $LTE"; fi
 	fi
-	up ${LTE}_4 || warn "LTE is DOWN: if the fibre fails now, the house goes offline ($(ifstatus $LTE | grep -q '"available": false' && echo 'marked unavailable after a failed dial' || echo 'not marked unavailable'))"
+	if ! up ${LTE}_4 && up $LTE; then
+		warn "LTE is 'up' but has no IPv4 side (${LTE}_4 missing; a call on the SIM or the network ended the data session): if the fibre fails now, the house goes offline. The watchdog re-dials after two misses; or: ifup $LTE"
+	else
+		up ${LTE}_4 || warn "LTE is DOWN: if the fibre fails now, the house goes offline ($(ifstatus $LTE | grep -q '"available": false' && echo 'marked unavailable after a failed dial' || echo 'not marked unavailable'))"
+	fi
 	lte_sqm_status
 	[ -x "$HOOK" ] && say "failback hook: installed" || warn "failback hook $HOOK missing"
 	grep -q 'goto plus' "$GCOM" 2>/dev/null && say "modem identify script: noise-proof version" || warn "$GCOM is the stock version: a leftover +CRING/+CREG line can fail the dial (apply fixes this)"
 	if [ -x "$WATCH" ] && grep -qF "$CRON" /etc/crontabs/root 2>/dev/null; then
-		grep -q 'ping' "$WATCH" && say "standby watchdog: installed (every 5 min, with a data check)" || warn "standby watchdog is the old version: it re-dials only when LTE is down, not when LTE is up but dead (apply fixes this)"
+		if ! grep -q 'ping' "$WATCH"; then warn "standby watchdog is the old version: it re-dials only when LTE is down, not when LTE is up but dead (apply fixes this)"
+		elif ! grep -q 'no IPv4 side' "$WATCH"; then warn "standby watchdog misses a vanished ${LTE}_4 (LTE 'up' with no IPv4 side, as after a call on the SIM; apply fixes this)"
+		else say "standby watchdog: installed (every 5 min, with a data check)"; fi
 	else warn "standby watchdog missing: a failed LTE dial is never retried (apply fixes this)"; fi
 	for f in "$HOOK" "$GCOM" "$WATCH" /etc/crontabs/root; do
 		grep -qx "$f" /etc/sysupgrade.conf 2>/dev/null || warn "$f isn't in /etc/sysupgrade.conf, so a backup won't keep it"
@@ -245,24 +251,31 @@ esac
 # Up on paper: prove it. Ping out of the LTE port itself (not the default
 # route, which is the fibre while the fibre is up).
 d=$(ifstatus ${I}_4 2>/dev/null | sed -n 's/.*"l3_device": "\([^"]*\)".*/\1/p')
-[ -n "$d" ] || exit 0
-# Busy LTE is alive LTE: if it received 50+ packets since the last run, skip
-# the ping. While LTE carries the house, replies can take 10+ s and a ping
-# would miss (seen 2026-12-08), and a re-dial then would cut the house.
-# A dead session received about 7 packets per 5 min.
-rx=$(cat /sys/class/net/$d/statistics/rx_packets 2>/dev/null || echo 0)
-prev=$(cat $S.rx 2>/dev/null || echo "$rx"); echo "$rx" > $S.rx
-[ "$rx" -ge "$prev" ] && [ $((rx - prev)) -ge 50 ] && { rm -f $S; exit 0; }
-for t in 1.1.1.1 8.8.8.8; do
-	ping -q -c 3 -W 10 -I "$d" $t >/dev/null 2>&1 && { rm -f $S; exit 0; }
-done
+why="passed no data"
+if [ -n "$d" ]; then
+	# Busy LTE is alive LTE: if it received 50+ packets since the last run,
+	# skip the ping. While LTE carries the house, replies can take 10+ s and
+	# a ping would miss (seen 2026-12-08), and a re-dial then would cut the
+	# house. A dead session received about 7 packets per 5 min.
+	rx=$(cat /sys/class/net/$d/statistics/rx_packets 2>/dev/null || echo 0)
+	prev=$(cat $S.rx 2>/dev/null || echo "$rx"); echo "$rx" > $S.rx
+	[ "$rx" -ge "$prev" ] && [ $((rx - prev)) -ge 50 ] && { rm -f $S; exit 0; }
+	for t in 1.1.1.1 8.8.8.8; do
+		ping -q -c 3 -W 10 -I "$d" $t >/dev/null 2>&1 && { rm -f $S; exit 0; }
+	done
+else
+	# wwan "up" but its IPv4 side (wwan_4) gone. Seen 2026-12-12: a call on
+	# the SIM ended the 2G data session, netifd removed wwan_4, and LTE stayed
+	# dead for 18 h because this script used to exit here without a word.
+	why="has no IPv4 side (${I}_4 missing)"
+fi
 n=$(( $(cat $S 2>/dev/null || echo 0) + 1 )); echo $n > $S
 # re-dial at the 2nd miss in a row (10 min: one miss may be a slow moment),
 # then once an hour while it stays dead (no credit, no signal)
 if [ $n -eq 2 ] || [ $((n % 12)) -eq 0 ]; then
-	redial "LTE is up but passed no data ($n checks in a row)"
+	redial "LTE is up but $why ($n checks in a row)"
 else
-	logger -t lte-failover "LTE is up but passed no data (check $n)"
+	logger -t lte-failover "LTE is up but $why (check $n)"
 fi
 EOF
 	chmod 755 "$WATCH.new" && mv "$WATCH.new" "$WATCH"

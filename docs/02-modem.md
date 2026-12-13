@@ -38,7 +38,7 @@ feeds, useless), `nc`, `tftp` (client only). **No httpd/ftpd/tftpd, no
 sftp-server binary** (`sshd_config` references `/usr/libexec/sftp-server`,
 which does not exist — only `sshd_check_keys` is in `/usr/libexec/openssh/`).
 
-## sshd details (already running, root-accessible)
+## sshd details (stopped since 2026-12-13, see Security below)
 
 From `/etc/ssh/sshd_config_readonly` (the config the running daemon uses):
 
@@ -77,6 +77,73 @@ the (currently unconfigured) NCM link.**
 `/proc/filesystems`: vfat, msdos, exfat, ubifs + pseudo-fs. **No ext4, no
 nfsd, no 9p** — so it can't serve NFS or host an ext4 image natively; it
 would only store bytes (which is all we need).
+
+## Security: audit and hardening (2026-12-13)
+
+The chip and build: `UNISOC sl8563` (device tree: Spreadtrum
+`sl8563-2h10`, compatible `sprd,sc9850`), distro `unisoc-initgc` 1.0 on
+Yocto *sumo* (2018), build `W25.28.3`, a **userdebug** build, kernel
+4.4.83. Unisoc's 8563 page calls it a Cat 6 LTE platform.
+
+What the audit found (read over adb):
+
+| Door | State before |
+|---|---|
+| root password | empty |
+| sshd (OpenSSH 7.6) | `PermitRootLogin yes`, `PermitEmptyPasswords yes`, on 0.0.0.0:22 and :::22 |
+| adbd | also on TCP 0.0.0.0:5555 (a root shell) |
+| engpc (engineering mode) | TCP 0.0.0.0:10056 and 10057. Unisoc published CVE-2025-31713, a command injection in its "engineer mode service", for the sister chips SL8521E/SL8541E. That engpc is that service is likely, not confirmed |
+| firewall | none: iptables and ip6tables empty, policy ACCEPT; `ip_forward=1` |
+
+Who could reach them:
+- **The router, and whatever it forwards there.** Verified: the router got
+  the OpenSSH banner from the modem's USB-side address. While the router
+  holds the LTE lease, the modem's `usb0` has an address in the same /28.
+- **The mobile network**, while the modem holds the carrier address itself
+  (it did during the 2026-12-12 outage, doc 18 §2e), and over IPv6 (it
+  keeps a global address). Not verified from outside: that needs an outside
+  scanner, which would send the address to a third party.
+
+The fix, `scripts/router_modem_harden.sh` (`status | apply | rollback`):
+- `/mnt/userdata/hardening/harden.sh` on the modem drops every new TCP
+  connection on every interface except loopback, IPv4 and IPv6, so a client
+  waits until it times out. The one
+  exception is DNS (TCP 53) on the USB side. It also stops sshd and engpc. Replies,
+  ICMP, UDP and forwarded traffic (the router's LTE data) are untouched.
+  adb rides USB and `adb forward` lands on loopback, so both still work.
+- engpc only serves `ttyUSB1`/`ttyUSB2` (doc 17), which nobody uses.
+  **Trap: don't switch it off at boot.** Its switch, `/mnt/data/engpc.ini`,
+  is also read by `/etc/init.d/usbenumfirst` (rcS S04), which builds the USB
+  layout. Without `engpcenable` it falls back to `/etc/engpc/engpc.ini`,
+  which says `engpcdisable`, and leaves the diag and log ports out. The
+  router's `ttyUSB3`/`ttyUSB4` would then renumber, and the LTE dial and
+  smsd would break at the next modem start. (Tried for 10 min on
+  2026-12-13, caught by reading the script, and reverted before any
+  restart.) So the switch stays on, and `harden.sh` stops engpc each run.
+- The modem's `/` is read-only UBIFS, so the rules live in its RAM and are
+  lost when the modem restarts (a router reboot doesn't restart it; a power
+  cut does). `/etc/hotplug.d/usb/40-modem-harden` runs
+  `/usr/sbin/modem-harden` whenever USB `1782:4055` appears, boot included.
+  That re-runs `harden.sh` over adb and logs `modem-harden: modem hardened`.
+  Between a modem start and that re-run (under a minute), sshd, engpc and
+  adbd's TCP port are open as before.
+
+Verified after apply:
+- the router's connection attempts to ports 22, 5555 and 10056 never
+  complete (18 SYNs dropped by the guard; 53 still passes);
+- LTE data still flows (ping out of usb0);
+- adb works, and smsd logged no errors;
+- a simulated hotplug event re-applied the guard;
+- RAM available went from 9.6 to 10.4 MB.
+
+Still open:
+- root keeps its empty password (`/etc/shadow` is on the read-only partition);
+- the serial console (`ttyS1`) needs the case open;
+- a real modem restart (power cut) re-applying the guard is not yet tested.
+
+The SSH path in doc 03 (`adb forward tcp:2222 tcp:22`) needs sshd: start it
+for a session with `adb shell /etc/init.d/sshd start`, and stop it again
+(or re-run `harden.sh`) when done.
 
 ## How obtained
 

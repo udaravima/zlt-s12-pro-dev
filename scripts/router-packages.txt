@@ -124,6 +124,7 @@ luci-theme-material
 luci-theme-openwrt-2020
 mkf2fs
 mmc-utils
+msmtp
 mwan3
 nano-full
 nginx-full

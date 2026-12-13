@@ -14,6 +14,7 @@ removes itself).
 | Fibre back → traffic on the fibre | **8 s after the cut ended**; the PC missed about 1 s of replies at the switch, then 12–16 ms again |
 | Fibre up | LTE carries nothing: its route costs more |
 | LTE "up" but dead | happened 2026-12-08 (the carrier dropped the session silently). The watchdog now pings out of LTE every 5 min and re-dials after 2 misses (§2c) |
+| LTE "up" with no IPv4 side | happened 2026-12-12: the modem reported a call ending, and the 2G data session ended with it; `wwan_4` vanished, and LTE stayed dead for 18 h because the watchdog exited without checking. Fixed 2026-12-13 (§2e) |
 
 How to check it at any time:
 
@@ -304,6 +305,35 @@ The last row matters. The 2026-10-02 debrief recorded a "route vanish": LTE
 lost its default route after a PPPoE restart, which would have left the
 *next* outage without a backup. It didn't happen in this cycle. `status`
 warns if it ever does.
+
+## 2e. Update 2026-12-13: a call on the SIM left LTE dead for 18 h (fixed)
+
+What happened, from the router's log:
+
+1. 2026-12-12 14:47:42: the modem reported a call ending (`^CEND`; who
+   called is unknown), and the network ended the data session with it (`+CGEV: NW PDN DEACT`, logged by
+   smsd as "unexpected input"). On 2G there is no data during a call (§2d).
+2. usb0 lost link, `wwan_4` (LTE's IPv4 side) released its lease and netifd
+   removed it. `wwan` itself stayed `"up": true`.
+3. The modem reconnected on its side. The router never asked again.
+4. `lte-standby` took the "up" branch, found no `wwan_4` device to ping
+   through, and hit `[ -n "$d" ] || exit 0`: it exited silently every
+   5 min. The last `lte-failover` log line was 2026-12-08. A fibre cut in
+   those 18 h would have taken the house offline.
+
+The fix: "`wwan` up but `wwan_4` missing" now counts as a miss, so the 2nd
+miss in a row (10 min) re-dials, logged as
+`LTE is up but has no IPv4 side (wwan_4 missing)`. `status` warns about the
+same state and about a watchdog that predates the fix.
+
+Tested 2026-12-13:
+- `ifup wwan` by hand brought LTE back (3/3 pings out of usb0);
+- the installed watchdog on healthy LTE exits quietly;
+- a copy pointed at a missing interface logged check 1, then at check 2
+  logged the re-dial (with `ifup` replaced by `echo`).
+
+*Not tested yet:* the watchdog catching a real post-call drop on its own.
+Every call on the SIM can cause one, so the planned mobile-trunk design also re-dials right after each call.
 
 ## 4. What this doesn't cover
 

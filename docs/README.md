@@ -90,6 +90,7 @@ The project outgrew its original goal. Timeline of scope:
 - **Doesn't catch:** "fibre up but the ISP dead" (that needs mwan3-style
   health checks; mwan3 is installed but off).
 - `scripts/router_lte_failover.sh status | apply | test SECS` (doc 18).
+- `scripts/router_modem_harden.sh status | apply | rollback` (doc 02, Security): closes the modem's open ports.
 
 ## Current state: modem ports (2026-11-18)
 

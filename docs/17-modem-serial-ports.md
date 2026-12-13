@@ -16,6 +16,8 @@ channels. Each AT channel now has one job:
 | `ttyUSB0` | 08 | `ttyGS2` → atrouter channel 0 | AT commands | **people and tools** (`sms_tool`, manual AT) |
 | `ttyUSB1` | 09 | `ttyGS0` → engpc | modem diagnostics, binary | nobody |
 | `ttyUSB2` | 0a | `ttyGS1` → engpc | modem log stream, binary | nobody |
+
+Since 2026-12-13 `scripts/router_modem_harden.sh` stops engpc after each modem start (doc 02, Security), so `ttyUSB1`/`ttyUSB2` still exist but carry nothing. Never turn engpc off through `/mnt/data/engpc.ini`: the same file decides whether these two ports exist, and dropping them renumbers `ttyUSB3`/`ttyUSB4`.
 | `ttyUSB3` | 0b | `ttyGS3` → atrouter channel 1 | AT commands | **the LTE dial** (`network.wwan.device`) |
 | `ttyUSB4` | 0d | `ttyGS4` → atrouter channel 2 | AT commands | **smsd** (`/etc/smsd.conf`) |
 
