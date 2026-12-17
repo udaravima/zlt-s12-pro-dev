@@ -204,6 +204,29 @@ backup has neither. `apply` re-dials LTE once. `test` drops the internet for
 about 8 s at the start, runs the house on slow LTE for the rest of the cut,
 then switches back (doc 18).
 
+### Step 6d — mobile line trunk (SIM voice trunk)
+
+Added 2026-12-17 (doc 22). Needs Asterisk (`slic-asterisk-setup` from step 6),
+the modem serial-port remap (step 6a), and `adb` (from step 4). Build the
+package on your PC (`sh trunk/modemaudio/fetch-tinyalsa.sh && sh trunk/build.sh`
+against the matching OpenWrt SDK), then install and wire it up:
+
+```sh
+/usr/bin/scp -O trunk/build/mobiletrunk-*.apk $R:/tmp/
+/usr/bin/ssh $R 'apk add --allow-untrusted /tmp/mobiletrunk-*.apk && rm -f /tmp/mobiletrunk-*.apk'
+/usr/bin/ssh $R 'trunk-setup apply'
+/usr/bin/ssh $R 'trunk-setup status'    # expect mobiled/trunkd running, edge + ARI connected, modemaudio sha matching
+```
+
+`trunk-setup apply` pushes the static ARM `modemaudio` binary to
+`/mnt/userdata/trunk/modemaudio` on the modem, generates
+`/etc/asterisk/extensions_mobiletrunk.conf`, adds its `#tryinclude` to
+`/etc/asterisk/extensions.conf`, writes ARI/WebSocket credentials, enables
+`mobiled` and `trunkd`, and reloads Asterisk. On a fresh router *without* a
+restored backup, set `mobiletrunk.main.enabled=1`, `second`, and any
+`direct_allow` numbers in `/etc/config/mobiletrunk` (or via LuCI), and run
+`scripts/router_modem_harden.sh` once on a brand-new modem.
+
 ### Step 7 — firewall
 
 ```sh
