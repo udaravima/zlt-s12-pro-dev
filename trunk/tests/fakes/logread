@@ -1,0 +1,10 @@
+#!/bin/sh
+# Test fake for logread: logs its argv to $FAKE_LOG (name, then each argument
+# after a tab), then prints $FAKE_LOGREAD (a file) if set, else nothing.
+if [ -n "${FAKE_LOG:-}" ]; then
+	line=logread
+	for a in "$@"; do line="$line	$a"; done
+	printf '%s\n' "$line" >> "$FAKE_LOG"
+fi
+[ -n "${FAKE_LOGREAD:-}" ] && [ -f "$FAKE_LOGREAD" ] && cat "$FAKE_LOGREAD"
+exit 0

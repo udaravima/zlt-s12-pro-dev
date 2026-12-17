@@ -1,0 +1,10 @@
+#!/bin/sh
+# Test fake for ifstatus <iface>. Logs its argv to $FAKE_LOG (tab-separated).
+# The iface is up when the file $FAKE_IFSTATE/<iface> holds "up".
+line=ifstatus
+for a in "$@"; do line="$line	$a"; done
+printf '%s\n' "$line" >> "$FAKE_LOG"
+state=$(cat "$FAKE_IFSTATE/$1" 2>/dev/null)
+if [ "$state" = up ]; then up=true; else up=false; fi
+printf '{\n\t"up": %s,\n\t"pending": false,\n\t"available": true\n}\n' "$up"
+exit 0

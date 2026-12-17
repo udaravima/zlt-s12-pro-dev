@@ -1,0 +1,6 @@
+#!/bin/sh
+# Test fake for chown (the tests do not run as root). Logs its argv to $FAKE_LOG.
+line=chown
+for a in "$@"; do line="$line	$a"; done
+printf '%s\n' "$line" >> "$FAKE_LOG"
+exit 0

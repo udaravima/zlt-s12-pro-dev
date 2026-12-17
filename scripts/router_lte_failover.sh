@@ -92,6 +92,7 @@ status() {
 	dr=$(uci -q get network.$LTE.defaultroute)
 	say "fibre ($FIBRE): $(up $FIBRE && echo up || echo DOWN), cost ${fm:-0}"
 	say "LTE ($LTE, address on ${LTE}_4): $(up ${LTE}_4 && echo up || echo DOWN), cost ${lm:-0}, defaultroute ${dr:-1 (default)}"
+	[ -n "$(find "${MOBILE_CALL_FLAG:-/tmp/mobile-call}" -mmin -120 2>/dev/null)" ] && say "LTE watchdog paused: mobile call in progress"
 	say "default routes (device cost):"
 	defaults | sed 's/^/  /'
 	d=$(now_dev)
@@ -234,6 +235,9 @@ I=wwan
 S=/tmp/lte-standby.misses
 [ "$(uci -q get network.$I.disabled)" = 1 ] && exit 0
 [ "$(uci -q get network.$I.auto)" = 0 ] && exit 0
+# A call on the mobile line (trunk/, doc 22) pauses this check: a re-dial
+# would cut the call. A flag older than 2 h is stale and ignored.
+[ -n "$(find "${MOBILE_CALL_FLAG:-/tmp/mobile-call}" -mmin -120 2>/dev/null)" ] && exit 0
 [ -e "$(uci -q get network.$I.device)" ] || exit 0	# modem not attached
 st=$(ifstatus $I) || exit 0
 redial() {

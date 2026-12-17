@@ -1,0 +1,19 @@
+#!/bin/sh /etc/rc.common
+# trunkd: Asterisk's outbound ARI websocket peer (127.0.0.1:4582) for the mobile-line trunk.
+START=97
+STOP=10
+USE_PROCD=1
+# Written by `trunk-setup apply`, removed by `trunk-setup off` (P46). Without
+# it nothing starts: Asterisk has no trunk config yet, and every call would fail.
+APPLIED=/etc/mobiletrunk.applied
+
+start_service() {
+	if [ ! -e "$APPLIED" ]; then
+		logger -s -t trunkd "not started: run trunk-setup apply first (no $APPLIED)"
+		return 0
+	fi
+	procd_open_instance
+	procd_set_param command /usr/sbin/trunkd
+	procd_set_param respawn
+	procd_close_instance
+}

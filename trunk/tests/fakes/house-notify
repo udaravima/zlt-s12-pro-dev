@@ -1,0 +1,7 @@
+#!/bin/sh
+# Test fake for house-notify. Logs its argv to $FAKE_LOG as one line: the name, then
+# each argument after a tab (so spaces inside an argument stay visible).
+line=house-notify
+for a in "$@"; do line="$line	$a"; done
+printf '%s\n' "$line" >> "$FAKE_LOG"
+exit 0

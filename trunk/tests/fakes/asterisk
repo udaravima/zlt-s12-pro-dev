@@ -1,0 +1,7 @@
+#!/bin/sh
+# Test fake for asterisk. Logs its argv to $FAKE_LOG as one line: the name,
+# then each argument after a tab. Never restarts anything.
+line=asterisk
+for a in "$@"; do line="$line	$a"; done
+printf '%s\n' "$line" >> "$FAKE_LOG"
+exit 0

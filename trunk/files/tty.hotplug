@@ -1,0 +1,7 @@
+#!/bin/sh
+# Installed as /etc/hotplug.d/tty/50-mobiletrunk: the modem's AT port is back (SIGUSR2).
+[ "$ACTION" = add ] && [ "$DEVNAME" = ttyUSB0 ] || exit 0
+pid=$(cat /var/run/mobiled.pid 2>/dev/null)
+case "$pid" in ''|*[!0-9]*) exit 0 ;; esac
+kill -USR2 "$pid" 2>/dev/null
+exit 0

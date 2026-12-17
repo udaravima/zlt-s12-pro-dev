@@ -1,0 +1,1 @@
+{"type":"PlaybackFinished","timestamp":"2026-12-14T10:00:00.000+0530","application":"mobiletrunk","asterisk_id":"00:00:00:00:00:01","playback":{"id":"pb-1","media_uri":"sound:beep","target_uri":"channel:mt1-in","language":"en","state":"done"}}

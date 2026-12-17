@@ -28,6 +28,8 @@ reproduce it. Each document has a "How obtained" section with the commands.
 | Firewall check-up | Read-only audit + idempotent provisioning scripts (firewall4, SSH, nginx); a stock board script that duplicates `wwan` in the WAN zone on every boot | [14](docs/14-firewall-security.md), [`scripts/`](scripts) |
 | Rebuild after a factory reset | Extroot attach (never formats), package snapshot/restore, PBX and firewall: one ordered runbook | [15](docs/15-rebuild-after-reset.md), [`scripts/`](scripts) |
 | **Phone pages in LuCI** | Services → Phone: live status of the line, the PBX, SIP phones and calls; SIP accounts (add, re-key, remove without restarting Asterisk); a form for the line's settings; and a procd bug (environment compared without its last 4 bytes) that kept settings from reaching the daemon | [16](docs/16-luci-phone-pages.md), [`fxs/luci-app-slic-fxs/`](fxs/luci-app-slic-fxs) |
+| **Mobile line trunk** | The router's SIM as a house PBX trunk: three event-driven C daemons (`mobiled`, `trunkd`, `modemaudio`), Asterisk ARI WebSocket + AudioSocket, toll-fraud guards, allow-listed direct-dial extensions (`100`, `2XX`, `8XX`) with voice prompts and bridged out-of-band DTMF | [22](docs/22-mobile-line.md), [`trunk/`](trunk) |
+| **CS Undergraduate Coursework** | 12-week applied embedded Linux, networking, C systems programming, and real-time telephony curriculum (syllabus, 4 modules, 4 graded labs, capstone, and exam/viva bank) grounded in this hardware | [`docs/coursework/`](docs/coursework/README.md) |
 
 ## Documents
 
@@ -53,6 +55,8 @@ reproduce it. Each document has a "How obtained" section with the commands.
 | [17-modem-serial-ports](docs/17-modem-serial-ports.md) | The modem's serial ports: what each is, who uses which and why, the unread-port backlog trap, the check/apply script |
 | [19-home-networks](docs/19-home-networks.md) | IoT and guest Wi-Fi: zones and what each can reach, DNS fence and the missing DoH proxy, SQM speed caps, LTE guest block, kill switch, usage counters, limits |
 | [18-lte-failover](docs/18-lte-failover.md) | LTE as the fibre's backup: route costs + PPPoE keepalive, the failback hook, the simulated-cut test and timings, limits |
+| [22-mobile-line](docs/22-mobile-line.md) | Mobile line trunk: using the router's SIM as a house PBX trunk (`mobiled`, `trunkd`, `modemaudio`), direct-dial extensions, bridged DTMF, and LTE watchdog pause |
+| [coursework](docs/coursework/README.md) | 12-week undergraduate CS curriculum (*CS 442: Applied Embedded Systems, Networking & Real-Time Telephony*) |
 | [debrief](docs/debrief.md) | From-the-beginning briefing |
 
 ## Phone port quick start

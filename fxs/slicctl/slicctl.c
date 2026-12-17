@@ -477,13 +477,33 @@ static pid_t spawn_hook(const char *hook, const char *uuid, const char *digits)
 	return pid;
 }
 
+/* Mask phone numbers (4+ chars) to "***" + last 3 chars for syslog privacy;
+   short internal extensions (100, 204, 600) stay readable. */
+static const char *mask_num(const char *s, char *out, size_t n)
+{
+	size_t len = s ? strlen(s) : 0;
+
+	if (!n)
+		return "";
+	if (len <= 3) {
+		snprintf(out, n, "%s", s ? s : "");
+		return out;
+	}
+	snprintf(out, n, "***%s", s + len - 3);
+	return out;
+}
+
+#define HOOK_DEBOUNCE_S 0.15	/* ignore <150 ms cradle bounce / hook taps */
+#define TX_GAIN_Q15     23170	/* -3 dB (0.707) headroom on handset -> Asterisk TX */
+
 static int cmd_daemon(void)
 {
 	VpOptionCodecType codec = VP_OPTION_LINEAR;
 	VpOptionTimeslotType ts = { 0, 0 };
 	enum dstate st = D_IDLE;
 	double ring_end = 0, cad_next = 0, last_digit = 0, busy_until = 0, dial_since = 0;
-	int ring_on = 0, was_offhook = 0, ctl, dummy, lsock = -1;
+	double hook_change_at = 0;
+	int ring_on = 0, hook_stable = 0, was_offhook = 0, ctl, dummy, lsock = -1;
 	/* caller ID: bell = after the 1st ring; v23/dtmf = before it, after a
 	   polarity reversal. Format from SLIC_CID_FMT or the "cidfmt" command. */
 	char cid_fmt[8] = "bell", cid_num[24] = "", cid_name[16] = "";
@@ -570,7 +590,7 @@ static int cmd_daemon(void)
 				if (!WIFEXITED(ws) || WEXITSTATUS(ws)) {
 					printf("dial hook failed (status %d)\n", ws);
 					call_end("busy");
-					if (offhook) {
+					if (hook_stable) {
 						set_state(&st, D_BUSY);
 						busy_until = t + 30;
 					}
@@ -578,10 +598,22 @@ static int cmd_daemon(void)
 			}
 		}
 
+		/* debounce raw hook state (150 ms) to ignore cradle bounce */
+		if (offhook != hook_stable) {
+			if (!hook_change_at)
+				hook_change_at = t;
+			else if (t - hook_change_at >= HOOK_DEBOUNCE_S) {
+				hook_stable = offhook;
+				hook_change_at = 0;
+			}
+		} else {
+			hook_change_at = 0;
+		}
+
 		/* hook transitions */
-		if (offhook != was_offhook) {
-			was_offhook = offhook;
-			if (offhook && st == D_RINGING) {
+		if (hook_stable != was_offhook) {
+			was_offhook = hook_stable;
+			if (hook_stable && st == D_RINGING) {
 				cid_at = cid_done_at = 0;
 				cid_after_first = cid_before_ring = 0;
 				cid_left = 0;
@@ -591,13 +623,13 @@ static int cmd_daemon(void)
 					call.deadline = t + 5;	/* Asterisk connects within ms */
 					call_phase("answered");
 				}
-			} else if (offhook && st == D_IDLE) {
+			} else if (hook_stable && st == D_IDLE) {
 				dtmf_init(&det);
 				call.digits[0] = 0;
 				dial_since = t;
 				last_digit = 0;
 				set_state(&st, D_DIALTONE);
-			} else if (!offhook) {
+			} else if (!hook_stable) {
 				call_end("hung up");
 				pcm_flush(TCIOFLUSH);
 				set_state(&st, D_IDLE);
@@ -618,7 +650,6 @@ static int cmd_daemon(void)
 				for (k = 0; k < nk; k++) {
 					size_t dl = strlen(call.digits);
 
-					printf("digit %c\n", keys[k]);
 					if (st == D_DIALTONE)
 						set_state(&st, D_DIALING);
 					last_digit = t;
@@ -635,7 +666,7 @@ static int cmd_daemon(void)
 				int k;
 
 				for (k = 0; k < n / 2; k++) {
-					call.acc[call.nacc++] = s[k];
+					call.acc[call.nacc++] = (int16_t)(((int32_t)s[k] * TX_GAIN_Q15) >> 15);
 					if (call.nacc == FRAME) {
 						/* full socket = Asterisk stalled; drop rather than block */
 						as_send(call.sock, AS_AUDIO, call.acc, sizeof(call.acc));
@@ -655,7 +686,8 @@ static int cmd_daemon(void)
 				set_state(&st, D_BUSY);
 				busy_until = t + 30;
 			} else {
-				printf("dialling %s\n", call.digits);
+				char masked[16];
+				printf("dialling %s\n", mask_num(call.digits, masked, sizeof(masked)));
 				call_phase("connecting");
 				call.deadline = t + 10;
 				call.hook = spawn_hook(hook, call.uuid, call.digits);
@@ -721,7 +753,7 @@ static int cmd_daemon(void)
 				call.sock = -1;
 				call_end("far end hung up");
 				pcm_flush(TCOFLUSH);
-				if (offhook) {
+				if (hook_stable) {
 					set_state(&st, D_BUSY);
 					busy_until = t + 30;
 				} else {
@@ -734,7 +766,7 @@ static int cmd_daemon(void)
 		if (call.uuid[0] && call.deadline && t > call.deadline) {
 			printf("AudioSocket: no connection from Asterisk\n");
 			call_end("busy");
-			if (offhook) {
+			if (hook_stable) {
 				set_state(&st, D_BUSY);
 				busy_until = t + 30;
 			}
@@ -770,7 +802,11 @@ static int cmd_daemon(void)
 				/* the burst plays out from the queue: allow for all of it
 				   plus a margin before the next ring */
 				cid_done_at = t + ns / 8000.0 + 0.3;
-				printf("caller ID %s '%s' sent (%.2f s)\n", cid_fmt, cid_num, ns / 8000.0);
+				{
+					char masked[16];
+					printf("caller ID %s '%s' sent (%.2f s)\n", cid_fmt,
+					       mask_num(cid_num, masked, sizeof(masked)), ns / 8000.0);
+				}
 				fflush(stdout);
 				cid_at = 0;
 			} else if (cid_done_at && t >= cid_done_at) {
@@ -784,7 +820,7 @@ static int cmd_daemon(void)
 				}
 			} else if (t >= ring_end) {
 				call_end("no answer");
-				set_state(&st, offhook ? D_DIALTONE : D_IDLE);
+				set_state(&st, hook_stable ? D_DIALTONE : D_IDLE);
 			} else if (!cid_at && !cid_done_at && !cid_before_ring && t >= cad_next) {
 				ring_on = !ring_on;
 				VpSetLineState(&lineCtx, ring_on ? VP_LINE_RINGING : VP_LINE_STANDBY);
@@ -811,7 +847,7 @@ static int cmd_daemon(void)
 				*nl = 0;
 				sscanf(line, "%15s %lf %23s %15s", cmd, &arg, num, name);
 				sscanf(line, "%*s %39s", word);
-				printf("command: %s\n", line);
+				printf("command: %s\n", cmd);
 				is_call = !strcmp(cmd, "call");
 				if (is_call) {
 					/* call UUID SECS NUMBER|- [NAME words...] */
@@ -824,7 +860,7 @@ static int cmd_daemon(void)
 						snprintf(name, sizeof(name), "%s", line + off);
 					if (!strcmp(num, "-"))
 						num[0] = 0;
-					if (st != D_IDLE || offhook || call.uuid[0] ||
+					if (st != D_IDLE || hook_stable || offhook || call.uuid[0] ||
 					    as_uuid_parse(word, call.bin)) {
 						/* report busy for this UUID without touching ours */
 						char buf[64];
@@ -838,7 +874,7 @@ static int cmd_daemon(void)
 					snprintf(call.uuid, sizeof(call.uuid), "%s", word);
 					call_phase("ringing");
 				}
-				if ((is_call || !strcmp(cmd, "ring")) && !offhook && st == D_IDLE) {
+				if ((is_call || !strcmp(cmd, "ring")) && !hook_stable && !offhook && st == D_IDLE) {
 					/* ring SECS [NUMBER [NAME]] */
 					snprintf(cid_num, sizeof(cid_num), "%s", num);
 					snprintf(cid_name, sizeof(cid_name), "%s", name);
@@ -865,15 +901,16 @@ static int cmd_daemon(void)
 						call_end("caller hung up");
 						cid_left = 0;
 						if (ringing)
-							set_state(&st, offhook ? D_DIALTONE : D_IDLE);
-						else if (offhook) {
+							set_state(&st, hook_stable ? D_DIALTONE : D_IDLE);
+						else if (hook_stable) {
 							set_state(&st, D_BUSY);
 							busy_until = t + 30;
 						}
 					}
-				} else if (!strcmp(cmd, "cidsend") && !offhook && st == D_IDLE) {
+				} else if (!strcmp(cmd, "cidsend") && !hook_stable && st == D_IDLE) {
 					/* cidsend NUMBER [NAME]: burst only, no ringing (testing) */
 					int ns;
+					char masked[16];
 
 					sscanf(line, "%*s %23s %15s", num, name);
 					ns = cid_samples(cid_fmt, num, name[0] ? name : NULL,
@@ -885,7 +922,8 @@ static int cmd_daemon(void)
 						pcm_write_all(cid_buf, ns);
 					usleep(800000);		/* last 0.5 s still queued + margin */
 					VpSetLineState(&lineCtx, VP_LINE_STANDBY);
-					printf("caller ID %s '%s' sent without ringing\n", cid_fmt, num);
+					printf("caller ID %s '%s' sent without ringing\n", cid_fmt,
+					       mask_num(num, masked, sizeof(masked)));
 				} else if (!strcmp(cmd, "cidfmt")) {
 					if (!strcmp(word, "bell") || !strcmp(word, "v23") || !strcmp(word, "dtmf"))
 						snprintf(cid_fmt, sizeof(cid_fmt), "%.7s", word);
@@ -893,8 +931,8 @@ static int cmd_daemon(void)
 				} else if (!strcmp(cmd, "talk") && !call.uuid[0]) {
 					set_state(&st, D_TALK);
 				} else if ((!strcmp(cmd, "release") || !strcmp(cmd, "stop")) && !call.uuid[0]) {
-					set_state(&st, offhook ? D_DIALTONE : D_IDLE);
-					if (offhook) {
+					set_state(&st, hook_stable ? D_DIALTONE : D_IDLE);
+					if (hook_stable) {
 						dtmf_init(&det);
 						dial_since = t;
 						last_digit = 0;

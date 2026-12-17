@@ -1,0 +1,312 @@
+#!/bin/sh
+# trunk-setup apply | status | off
+#
+# Wires Asterisk to the mobile-line trunk (trunk/, doc 22): the
+# generated dialplan, the ARI user and outbound websocket, the websocket client
+# that trunkd serves, the services, and modemaudio on the modem.
+# Every path is prefixed with $ROOT (empty on the router; the tests use a
+# temp dir). Never restarts Asterisk: `off` only prints the command.
+set -eu
+set -f   # list entries are never globbed
+
+ROOT=${ROOT:-}
+ETC=$ROOT/etc/asterisk
+SHARE=$ROOT/usr/share/mobiletrunk
+BACKUP=$ROOT/root/mobiletrunk-backup
+GEN=$ETC/extensions_mobiletrunk.conf
+MA_REMOTE=/mnt/userdata/trunk/modemaudio
+DEFAULT_EMERGENCY="119 110 1990 112"
+MAX_EMERGENCY=8   # mobiled keeps this many (common/rules.h MT_MAX_EMERGENCY)
+# The init scripts start mobiled and trunkd only while this exists (P46).
+APPLIED=$ROOT/etc/mobiletrunk.applied
+
+BEGIN='; BEGIN mobiletrunk (trunk-setup)'
+END='; END mobiletrunk'
+INC_COMMENT="; The mobile-line trunk's dialplan (trunk/, doc 22), when installed."
+INC_LINE='#tryinclude extensions_mobiletrunk.conf'
+
+die() { echo "trunk-setup: $*" >&2; exit 1; }
+
+TMPD=$(mktemp -d)
+trap 'rm -rf "$TMPD"' EXIT
+trap 'exit 1' INT TERM
+
+# --- helpers --------------------------------------------------------------
+
+# stdout: file without the fenced block, newline-terminated
+strip_block() {
+	awk -v b="$BEGIN" -v e="$END" '$0 == b { skip = 1; next } skip && $0 == e { skip = 0; next } !skip' "$1"
+}
+
+# stdout: password= value of section $2 inside the fenced block of file $1
+block_password() {
+	[ -f "$1" ] || return 0
+	awk -v b="$BEGIN" -v e="$END" -v s="[$2]" '
+		$0 == b { blk = 1; next }
+		$0 == e { blk = 0; sec = 0; next }
+		!blk { next }
+		/^\[/ { sec = ($0 == s); next }
+		sec && /^password=/ { sub(/^password=/, ""); print; exit }' "$1"
+}
+
+gen_password() { tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32; }
+
+# keep an existing password if it is still well-formed, else make a new one
+keep_or_new() {
+	pw=$(block_password "$1" "$2")
+	if printf '%s\n' "$pw" | grep -Eq '^[A-Za-z0-9]{24,}$'; then printf '%s' "$pw"; else gen_password; fi
+}
+
+# replace_block FILE CONTENTFILE: drop the old fenced block, append the new one
+replace_block() {
+	f=$1
+	if [ -f "$f" ]; then strip_block "$f" > "$TMPD/new"; else : > "$TMPD/new"; fi
+	{ cat "$TMPD/new"; printf '%s\n' "$BEGIN"; cat "$2"; printf '%s\n' "$END"; } > "$TMPD/new2"
+	write_keep "$TMPD/new2" "$f"
+}
+
+# write_keep SRC DST: overwrite DST in place (keeps its owner and mode); a new DST is 0640
+write_keep() {
+	if [ ! -e "$2" ]; then
+		( umask 027; : > "$2" )
+	fi
+	cat "$1" > "$2"
+}
+
+backup_once() {
+	[ -d "$BACKUP" ] || mkdir -m 700 -p "$BACKUP"
+	chmod 700 "$BACKUP"
+	for f in ari.conf websocket_client.conf extensions.conf; do
+		[ -e "$ETC/$f" ] && [ ! -e "$BACKUP/$f" ] && cp -p "$ETC/$f" "$BACKUP/$f"
+	done
+	return 0
+}
+
+emergency_list() {
+	l=$(uci -q get mobiletrunk.main.emergency 2>/dev/null || true)
+	[ -n "$l" ] || l=$DEFAULT_EMERGENCY
+	printf '%s' "$l"
+}
+
+svc() { # name action
+	[ -x "$ROOT/etc/init.d/$1" ] || die "$ROOT/etc/init.d/$1 is missing"
+	"$ROOT/etc/init.d/$1" "$2"
+}
+
+ast() {
+	asterisk -rx "$1" >/dev/null 2>&1 || echo "warning: asterisk -rx \"$1\" failed (is Asterisk running?)" >&2
+}
+
+# mask runs of 7+ digits to their last 3 (R15)
+mask_digits_stream() {
+	awk '{
+		out = ""; s = $0
+		while (match(s, /[0-9][0-9][0-9][0-9][0-9][0-9][0-9]+/)) {
+			d = substr(s, RSTART, RLENGTH); m = ""
+			for (i = 1; i <= RLENGTH - 3; i++) m = m "*"
+			out = out substr(s, 1, RSTART - 1) m substr(d, RLENGTH - 2)
+			s = substr(s, RSTART + RLENGTH)
+		}
+		print out s }'
+}
+
+# 3 lines of the call log, runs of 7+ digits masked to their last 3 (R15)
+masked_tail() {
+	[ -f "$ROOT/srv/log/mobiletrunk/calls.csv" ] || { echo "(no call log yet)"; return 0; }
+	tail -n 3 "$ROOT/srv/log/mobiletrunk/calls.csv" | mask_digits_stream
+}
+
+# --- apply ----------------------------------------------------------------
+
+do_apply() {
+	for f in /usr/sbin/mobiled /usr/sbin/trunkd /usr/share/mobiletrunk/modemaudio \
+		 /usr/share/mobiletrunk/extensions_mobiletrunk.conf.in; do
+		[ -f "$ROOT$f" ] || die "$ROOT$f is missing; is the mobiletrunk package installed?"
+	done
+	[ -f "$ETC/extensions.conf" ] || die "$ETC/extensions.conf is missing; run slic-asterisk-setup first"
+
+	emerg=$(emergency_list)
+	n=0 seen=' '
+	for e in $emerg; do
+		printf '%s\n' "$e" | grep -Eq '^[0-9]{2,6}$' ||
+			die "invalid emergency number '$e' in mobiletrunk.main.emergency (digits only, 2 to 6); nothing changed"
+		case "$seen" in
+		*" $e "*) die "duplicate emergency number '$e' in mobiletrunk.main.emergency (each number once); nothing changed" ;;
+		esac
+		seen="$seen$e "
+		n=$((n + 1))
+	done
+	[ "$n" -le "$MAX_EMERGENCY" ] ||
+		die "too many emergency numbers in mobiletrunk.main.emergency ($n; at most $MAX_EMERGENCY); nothing changed"
+
+	# modemaudio on the modem first: if the modem can't take it, stop before
+	# anything on the router changes (P46)
+	local_sha=$(sha256sum "$SHARE/modemaudio" | cut -d' ' -f1)
+	remote_sha=$(adb shell sha256sum "$MA_REMOTE" 2>/dev/null | tr -d '\r' | cut -d' ' -f1 || true)
+	if [ "$local_sha" != "$remote_sha" ]; then
+		echo "pushing modemaudio to the modem"
+		{ adb push "$SHARE/modemaudio" "$MA_REMOTE" && adb shell chmod 755 "$MA_REMOTE"; } ||
+			die "could not put modemaudio on the modem at $MA_REMOTE (is the modem up? try: adb devices); nothing changed"
+	fi
+
+	backup_once
+
+	# 3. the generated dialplan
+	while IFS= read -r line || [ -n "$line" ]; do
+		if [ "$line" = '@EMERGENCY@' ]; then
+			for e in $emerg; do
+				printf 'exten => %s,1,Stasis(mobiletrunk,dial,%s)\n same => n,Hangup()\n' "$e" "$e"
+			done
+		else
+			printf '%s\n' "$line"
+		fi
+	done < "$SHARE/extensions_mobiletrunk.conf.in" > "$TMPD/gen"
+	cat "$TMPD/gen" > "$GEN"
+	chmod 0644 "$GEN"
+
+	# 4. the include is the last thing in extensions.conf
+	if [ "$(tail -n 2 "$ETC/extensions.conf")" != "$(printf '%s\n%s' "$INC_COMMENT" "$INC_LINE")" ]; then
+		awk -v c="$INC_COMMENT" -v i="$INC_LINE" '$0 != c && $0 != i' "$ETC/extensions.conf" > "$TMPD/ext"
+		printf '%s\n%s\n' "$INC_COMMENT" "$INC_LINE" >> "$TMPD/ext"
+		cat "$TMPD/ext" > "$ETC/extensions.conf"
+	fi
+
+	# 5, 6. ARI user + outbound websocket; websocket client. Existing passwords are kept.
+	for f in ari.conf websocket_client.conf; do
+		[ -e "$ETC/$f" ] || { ( umask 027; : > "$ETC/$f" ); }
+		chmod 0640 "$ETC/$f"
+		chgrp asterisk "$ETC/$f"
+	done
+	ari_pw=$(keep_or_new "$ETC/ari.conf" mobiletrunk)
+	ws_pw=$(keep_or_new "$ETC/websocket_client.conf" mobiletrunk)
+	cat > "$TMPD/ari" <<ARI
+[mobiletrunk]
+type=user
+read_only=no
+password=$ari_pw
+password_format=plain
+[mobiletrunk_ws]
+type=outbound_websocket
+websocket_client_id=mobiletrunk
+apps=mobiletrunk
+subscribe_all=no
+local_ari_user=mobiletrunk
+ARI
+	cat > "$TMPD/ws" <<WS
+[mobiletrunk]
+type=websocket_client
+connection_type=persistent
+uri=ws://127.0.0.1:4582/
+protocols=ari
+username=mobiletrunk
+password=$ws_pw
+connection_timeout=500
+reconnect_interval=5000
+reconnect_attempts=5
+tls_enabled=no
+WS
+	replace_block "$ETC/ari.conf" "$TMPD/ari"
+	replace_block "$ETC/websocket_client.conf" "$TMPD/ws"
+
+	# 7. owner and mode
+	for f in ari.conf websocket_client.conf; do
+		chmod 0640 "$ETC/$f"
+		chgrp asterisk "$ETC/$f"
+	done
+
+	# 8. the init scripts may start the daemons from now on
+	printf '%s\n' "trunk-setup apply has run; trunk-setup off removes this file" > "$APPLIED"
+
+	# 9. services
+	for s in mobiled trunkd; do
+		svc $s enable
+		svc $s restart
+	done
+
+	# 10. Asterisk picks the config up without a restart
+	ast "dialplan reload"
+	ast "module reload res_websocket_client.so"
+	ast "module reload res_ari.so"
+
+	do_status
+}
+
+# --- status ---------------------------------------------------------------
+
+# conn_line LABEL LOG UP-PATTERN DOWN-PATTERN: connected only if the newest
+# matching line is an UP one (the daemons log every state change)
+conn_line() {
+	last=$(printf '%s\n' "$2" | grep -e "$3" -e "$4" | tail -n 1 || true)
+	case "$last" in
+	'') echo "$1: unknown (no log line yet)" ;;
+	*"$4"*) echo "$1: NOT connected ($(printf '%s' "$last" | cut -c1-100))" ;;
+	*) echo "$1: connected" ;;
+	esac
+}
+
+do_status() {
+	echo "== services"
+	for s in mobiled trunkd; do
+		if [ -x "$ROOT/etc/init.d/$s" ] && "$ROOT/etc/init.d/$s" running >/dev/null 2>&1; then
+			echo "$s: running"
+		else
+			echo "$s: not running"
+		fi
+	done
+	echo "== dialplan"
+	if [ -f "$ETC/extensions.conf" ] && [ "$(tail -n 1 "$ETC/extensions.conf")" = "$INC_LINE" ]; then
+		echo "dialplan include: present"
+	elif [ -f "$ETC/extensions.conf" ] && grep -qxF "$INC_LINE" "$ETC/extensions.conf"; then
+		echo "dialplan include: present but not the last line (trunk-setup apply moves it back)"
+	else
+		echo "dialplan include: MISSING (no call in or out works; run trunk-setup apply)"
+	fi
+	echo "== connections (from the latest matching log line)"
+	# one grep: ubox logread keeps only the last -e
+	lr=$( (logread 2>/dev/null || true) | grep -E 'mobiled|trunkd' | tail -n 200 || true)
+	conn_line "edge (mobiled side)" "$lr" 'trunkd connected' 'trunkd gone'
+	conn_line "edge (trunkd side) " "$lr" 'edge connected to mobiled' 'edge to mobiled lost'
+	conn_line "websocket (ARI)    " "$lr" 'ARI app registered' 'ARI registered connection closed'
+	echo "== modem"
+	echo "modemaudio sha on the modem: $(adb shell sha256sum "$MA_REMOTE" 2>/dev/null | tr -d '\r' | cut -d' ' -f1 || true)"
+	[ -f "$SHARE/modemaudio" ] && echo "modemaudio sha packaged:     $(sha256sum "$SHARE/modemaudio" | cut -d' ' -f1)"
+	echo "== flag files"
+	for f in /tmp/mobile-call /tmp/mobiletrunk-dryrun; do
+		if [ -e "$ROOT$f" ]; then echo "$f: present"; else echo "$f: absent"; fi
+	done
+	echo "== UCI (numbers masked)"
+	(uci -q show mobiletrunk 2>/dev/null || echo "(no /etc/config/mobiletrunk)") | mask_digits_stream
+	echo "== last 3 call log rows (numbers masked)"
+	masked_tail
+}
+
+# --- off ------------------------------------------------------------------
+
+do_off() {
+	rm -f "$APPLIED"   # first: nothing may start them again
+	for s in mobiled trunkd; do
+		if [ -x "$ROOT/etc/init.d/$s" ]; then
+			"$ROOT/etc/init.d/$s" stop || true
+			"$ROOT/etc/init.d/$s" disable || true
+		fi
+	done
+	for f in ari.conf websocket_client.conf; do
+		[ -f "$ETC/$f" ] || continue
+		strip_block "$ETC/$f" > "$TMPD/off"
+		cat "$TMPD/off" > "$ETC/$f"
+	done
+	if [ -f "$ETC/extensions.conf" ]; then
+		awk -v c="$INC_COMMENT" -v i="$INC_LINE" '$0 != c && $0 != i' "$ETC/extensions.conf" > "$TMPD/off"
+		cat "$TMPD/off" > "$ETC/extensions.conf"
+	fi
+	rm -f "$GEN"
+	ast "dialplan reload"
+	echo 'Remove done. A graceful Asterisk restart finishes it (needs the owner'"'"'s yes): asterisk -rx "core restart gracefully"'
+}
+
+case "${1:-}" in
+apply) do_apply ;;
+status) do_status ;;
+off) do_off ;;
+*) echo "usage: trunk-setup apply | status | off" >&2; exit 2 ;;
+esac
