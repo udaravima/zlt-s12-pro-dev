@@ -9,6 +9,13 @@ check-up) and
 **Status:** audit run live; provisioning dry-run live and `--apply` tested on
 copies of the config files. **Not yet applied to the live router.**
 
+*Update 2026-12-22:* the provisioning script still hasn't been applied, but its
+SSH part is already in place: password logins are off and dropbear is bound to
+the LAN bridge. The audit now says **0 FAIL, 6 WARN**. One of the six is a false
+alarm: it says "SSH listens on every interface", because it doesn't know the
+newer `DirectInterface` setting (`dropbear -l`), which does the binding here.
+The `wan` zone lists `wwan` 20 times by now (§3).
+
 ---
 
 ## 1. The verdict
@@ -245,7 +252,7 @@ duplicate into the config.
 ## 7. Open items
 
 1. Apply the provisioning live (needs the owner's go-ahead: it switches SSH
-   to key-only). Then re-run the audit, and run `--apply` a second time
+   to key-only, *already the case on 2026-12-22*). Then re-run the audit, and run `--apply` a second time
    expecting "nothing to do".
 2. Reboot once after applying, to check the rc.local guard. LuCI should
    show no unsaved change after boot, and the zone should still list 6

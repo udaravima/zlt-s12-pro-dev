@@ -316,6 +316,9 @@ How it was done and what was learned:
   (it flipped to `6` by itself after the dbus change); no need to edit it.
 - **Backup**: `/mnt/userdata/tz.profile.bak-20260926` on the modem and
   host copy `tzprofile-backup-20260926.txt`.
+- *Correction 2026-12-20:* don't count on `AT+CFUN=1,1` to restart the modem.
+  That day it answered `OK` but only reset the radio: USB never dropped and
+  the modem's uptime kept counting. Use `modem-restart restart` (doc 23).
 - **Verification**: rebooted the whole modem with `AT+CFUN=1,1` (clean —
   adb/ssh drop for ~2 min, USB re-enumerates, adbd auto-reconnects;
   router's own internet unaffected). After reboot:
@@ -324,6 +327,8 @@ How it was done and what was learned:
   the modem scans both PLMNs, rejects Dialog LTE (roaming denied) and
   camps on Mobitel GSM — it will use Mobitel LTE automatically wherever
   it is receivable.
+- *Answered 2026-12-22 (doc 23 §7):* `1,0,128,0,0,0` locks the modem to **band 40**
+  (2310 MHz, Dialog's home broadband), so it did hide every other LTE band.
 - **Caveat — possible LTE band restriction**: `tz.profile` also sets
   `AT+SPLBAND=1,0,128,0,0,0` at every boot. `AT+SPLBAND?` read is
   refused (`+CME ERROR: 4`), so whether this masks LTE bands (and

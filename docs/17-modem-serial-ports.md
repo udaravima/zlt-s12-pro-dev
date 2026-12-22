@@ -117,6 +117,8 @@ independent checks agree with it:
   `ttyUSB0` means a reset without a backup can't recreate the clash.
 - **`ttyUSB0` for people and tools.** Read-only queries are safe while smsd
   and wwan run.
+- *Update 2026-12-22:* the ModemManager service is now off (doc 23), and the
+  port names are kept right after a modem restart by the USB hook there.
 - **ModemManager stays installed and `disabled`.** The 2026-10-02 decision
   kept it for LuCI. If anything enables it (`mmcli -m 0 -e`, a LuCI page),
   it would take `ttyUSB4` from smsd. `router_modem_ports.sh status` warns

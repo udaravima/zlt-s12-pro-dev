@@ -139,7 +139,9 @@ Verified after apply:
 Still open:
 - root keeps its empty password (`/etc/shadow` is on the read-only partition);
 - the serial console (`ttyS1`) needs the case open;
-- a real modem restart (power cut) re-applying the guard is not yet tested.
+- ~~a real modem restart (power cut) re-applying the guard is not yet tested~~.
+  Seen on 2026-12-22: the modem was restarted at least eight times, and the
+  guard ran by itself each time. Its firewall rules were in place after the last one.
 
 The SSH path in doc 03 (`adb forward tcp:2222 tcp:22`) needs sshd: start it
 for a session with `adb shell /etc/init.d/sshd start`, and stop it again

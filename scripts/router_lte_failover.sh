@@ -54,15 +54,13 @@
 # is installed but off; doc 18).
 
 FIBRE=slt_internet_wan LTE=wwan LTE_METRIC=20
-# LTE speed cap (SQM cake on the LTE port), kbit/s. Measured 2026-12-08: the
-# modem sat on EDGE (2G, +COPS AcT 3): 18-97 down / about 61 up, idle ping
-# 0.13-0.47 s, loaded 5-15 s. The cap (about 85% of the best run) helps only
-# while the router is the bottleneck: EDGE's rate swings below it and the
-# queue then builds in the modem/network, out of cake's reach (loaded pings
-# still reached 5 s with the cap). Only 2G serves this SIM here (doc 18 §2d).
+# LTE speed cap (SQM cake on the LTE port), kbit/s. Dialog LTE since
+# 2026-12-20, measured 0.9-7.9 Mbit/s down / 1.3-3.4 up (doc 23 §7). The rate
+# swings too much for a cap near it, so this one sits well above and leaves the
+# radio as the only limit. It was 80/48 while the SIM was on 2G (doc 18).
 # Written only when the section is created; edit in LuCI (Network -> SQM QoS)
-# afterwards. Re-measure if the modem gets 3G/4G.
-LTE_DOWN=80 LTE_UP=48
+# afterwards.
+LTE_DOWN=20000 LTE_UP=10000
 HOOK=/etc/hotplug.d/iface/25-lte-failback
 TEST_TABLE=lte_failover_test
 GCOM=/etc/gcom/getcardinfo.gcom
@@ -228,17 +226,36 @@ write_watch() {
 # 5 min. netifd never retries an LTE dial that fails at setup, so one bad
 # dial (e.g. at boot) would leave the fibre without a backup until someone
 # notices. This re-dials when LTE is down, and when LTE is "up" but passes
-# no data (the carrier can drop the session silently; 2026-12-08). To keep
-# LTE down on purpose:
-# uci set network.wwan.auto=0 (or disabled=1) && uci commit network.
+# no data (the carrier can drop the session silently; 2026-12-08). A re-dial
+# can't cure a stuck modem, so every kind of failure feeds ONE counter, and
+# after modemrecovery.main.lte_dead_checks checks (default 12 = 1 h) this
+# hands over to modem-restart instead of dialling again. To keep LTE down on
+# purpose: uci set network.wwan.auto=0 (or disabled=1) && uci commit network.
 I=wwan
-S=/tmp/lte-standby.misses
+# Run state lives in /var/run (root-only), not /tmp: a planted symlink in a
+# world-writable dir could make this root script clobber a file. LS_LOCK must
+# equal modem-restart's MR_LOCK and LS_MISSES its MR_LTE_MISSES (usb-add
+# deletes it when the modem returns) and house-notify's HN_MISSES; the
+# contracts test (scripts/tests/contracts.test.sh) checks all three.
+# $S.dead is the "still dead" streak flag house-notify reads: touched from the
+# 2nd miss on, removed only by a success. The counter itself is zeroed at each
+# escalation and deleted by usb-add, so it can't tell "recovered" from "restarted".
+S=${LS_MISSES:-/var/run/lte-standby.misses}
+LS_MR=${LS_MR:-/usr/sbin/modem-restart}
+LS_LOCK=${LS_LOCK:-/var/run/modem-restart.lock}
 [ "$(uci -q get network.$I.disabled)" = 1 ] && exit 0
 [ "$(uci -q get network.$I.auto)" = 0 ] && exit 0
 # A call on the mobile line (trunk/, doc 22) pauses this check: a re-dial
 # would cut the call. A flag older than 2 h is stale and ignored.
 [ -n "$(find "${MOBILE_CALL_FLAG:-/tmp/mobile-call}" -mmin -120 2>/dev/null)" ] && exit 0
 [ -e "$(uci -q get network.$I.device)" ] || exit 0	# modem not attached
+# A modem restart in progress (its lock under 10 min old) owns the modem: stay
+# out of its way, a re-dial or a count now would only confuse it.
+# Fresh means -600 < age < 600 (a lock dated in the future is not fresh).
+if [ -e "$LS_LOCK" ]; then
+	a=$(( $(date +%s) - $(date -r "$LS_LOCK" +%s) ))
+	[ $a -lt 600 ] && [ $a -gt -600 ] && exit 0
+fi
 st=$(ifstatus $I) || exit 0
 redial() {
 	logger -t lte-failover "$1; re-dialling"
@@ -247,10 +264,36 @@ redial() {
 	esac
 	ifup $I		# ifup = down + up
 }
+# Count one failed check. Returns 0 (after handing over to modem-restart and
+# zeroing the counter) once the limit is reached and modem-restart is
+# installed; 1 otherwise, and the caller then does its usual re-dial. Without
+# modem-restart installed this behaves exactly as before.
+miss() {
+	n=$(( $(cat $S 2>/dev/null || echo 0) + 1 )); echo $n > $S
+	[ $n -lt 2 ] || : > $S.dead
+	# same rule as modem-restart's cfg_num: a plain decimal integer >= 2, else 12
+	lim=$(uci -q get modemrecovery.main.lte_dead_checks || echo 12)
+	case "$lim" in
+	''|*[!0-9]*|0?*) lim=12 ;;
+	*) { [ ${#lim} -le 9 ] && [ "$lim" -ge 2 ]; } || lim=12 ;;
+	esac
+	if [ $n -ge $lim ] && [ -x "$LS_MR" ]; then
+		: > $S.dead
+		logger -t lte-failover "LTE dead for $((n * 5)) min; handing over to modem-restart"
+		# R30: modemrecovery/install.sh greps for this hand-over call (the line below)
+		# to know the escalation is installed; keep the call's wording when editing it
+		( "$LS_MR" auto lte-standby "LTE dead for $((n * 5)) min; re-dials didn't help" </dev/null >/dev/null 2>&1 & )
+		echo 0 > $S
+		return 0
+	fi
+	return 1
+}
 case "$st" in
-*'"pending": true'*) exit 0 ;;
+# Pending used to be ignored forever (a stuck modem looked like "busy").
+# It counts as a miss but gets no re-dial: netifd is still working on it.
+*'"pending": true'*) miss; exit 0 ;;
 *'"up": true'*) ;;
-*) rm -f $S; redial "LTE standby is down"; exit 0 ;;
+*) miss || redial "LTE standby is down"; exit 0 ;;
 esac
 # Up on paper: prove it. Ping out of the LTE port itself (not the default
 # route, which is the fibre while the fibre is up).
@@ -263,9 +306,9 @@ if [ -n "$d" ]; then
 	# house. A dead session received about 7 packets per 5 min.
 	rx=$(cat /sys/class/net/$d/statistics/rx_packets 2>/dev/null || echo 0)
 	prev=$(cat $S.rx 2>/dev/null || echo "$rx"); echo "$rx" > $S.rx
-	[ "$rx" -ge "$prev" ] && [ $((rx - prev)) -ge 50 ] && { rm -f $S; exit 0; }
+	[ "$rx" -ge "$prev" ] && [ $((rx - prev)) -ge 50 ] && { rm -f $S $S.dead; exit 0; }
 	for t in 1.1.1.1 8.8.8.8; do
-		ping -q -c 3 -W 10 -I "$d" $t >/dev/null 2>&1 && { rm -f $S; exit 0; }
+		ping -q -c 3 -W 10 -I "$d" $t >/dev/null 2>&1 && { rm -f $S $S.dead; exit 0; }
 	done
 else
 	# wwan "up" but its IPv4 side (wwan_4) gone. Seen 2026-12-12: a call on
@@ -273,7 +316,7 @@ else
 	# dead for 18 h because this script used to exit here without a word.
 	why="has no IPv4 side (${I}_4 missing)"
 fi
-n=$(( $(cat $S 2>/dev/null || echo 0) + 1 )); echo $n > $S
+miss && exit 0
 # re-dial at the 2nd miss in a row (10 min: one miss may be a slow moment),
 # then once an hour while it stays dead (no credit, no signal)
 if [ $n -eq 2 ] || [ $((n % 12)) -eq 0 ]; then
@@ -302,6 +345,8 @@ apply() {
 	write_gcom
 	say "modem identify script: $GCOM replaced (skips leftover +CRING/+CREG lines)"
 	write_watch
+	# the miss counter used to live in /tmp; a leftover there would be read by nothing now
+	rm -f /tmp/lte-standby.misses /tmp/lte-standby.misses.rx
 	grep -qF "$CRON" /etc/crontabs/root 2>/dev/null || { echo "$CRON" >> /etc/crontabs/root; /etc/init.d/cron restart; }
 	say "standby watchdog: $WATCH, run by cron every 5 min"
 	for f in "$HOOK" "$GCOM" "$WATCH" /etc/crontabs/root; do

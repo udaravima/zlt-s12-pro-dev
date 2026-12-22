@@ -28,8 +28,8 @@
 #   goes there; doc 08 (2026-10-02) dialled there with ModemManager running.
 # - smsd keeps its port open all the time, so it needs one nobody dials on.
 #   After a factory reset the stock board script puts wwan on ttyUSB0, so
-#   smsd stays off ttyUSB0 too. That leaves ttyUSB4. Keep ModemManager
-#   disabled (it is today), or it would share ttyUSB4 with smsd.
+#   smsd stays off ttyUSB0 too. That leaves ttyUSB4. ModemManager is turned
+#   off by scripts/modemrecovery (doc 23); if it runs again it shares ttyUSB4 with smsd.
 # - Registration reports (+CREG/+CEREG mode 2) are on for every AT channel.
 #   smsd logged each one as "Unexpected input": 20 % of the system log.
 #   apply adds "AT+CREG=0;+CEREG=0" to smsd's init string.

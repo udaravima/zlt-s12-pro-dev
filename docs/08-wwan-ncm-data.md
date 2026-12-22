@@ -32,6 +32,11 @@ devices unless marked "theory".*
 > Trap: the SMS storage selection (`AT+CPMS`) is **shared by all ports**, so
 > a `CPMS` sent on ttyUSB3 changes what smsd sees on ttyUSB0.
 
+> **Update 2026-12-22:** ModemManager is now **off** (stopped and disabled). It
+> no longer handled this modem (state `failed`) and probed smsd's port at every modem start. The
+> dial never needed it. Why, and how to bring it back: doc 23 §6. The SIM is now
+> Dialog, on LTE since 2026-12-20, with the APN `dialogbb` (doc 23 §7).
+>
 > **Update 2026-10-02 (hybrid NCM + failover state):** the architecture in
 > this doc still holds, but the config and several §4/§8 facts changed:
 >

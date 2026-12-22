@@ -155,6 +155,11 @@ entries). For Sri Lanka (MCC 413) it lists only **413-02**. The Mobitel SIM in
 this router is **413-01**, which isn't on it. So the VoLTE mode would refuse
 calls even on stock firmware. The router-side (SIP) path is the useful one.
 
+*Update 2026-12-22:* the SIM is a Dialog one now (413-02, the network on that
+list), and a call was seen to stay on LTE (doc 23 §8). The phone still reaches it from the
+router's side: Asterisk bridges the call (doc 22), not the modem's own phone
+port.
+
 ---
 
 ## 4. What we built

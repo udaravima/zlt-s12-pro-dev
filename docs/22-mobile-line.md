@@ -3,7 +3,7 @@
 Built and installed live on 2026-12-17 (OpenWrt 25.12.6, Asterisk 23.1.0).
 Code: [`trunk/`](../trunk/) (`mobiled`, `trunkd`, `modemaudio`, `trunk-setup`),
 packaged as `mobiletrunk` via [`trunk/build.sh`](../trunk/build.sh), plus
-the LuCI House Calls/Settings integration (doc 21) and the LTE watchdog pause
+the LuCI House Calls/Settings pages (the owner's own, not published; `uci` does the same) and the LTE watchdog pause
 in [`scripts/router_lte_failover.sh`](../scripts/router_lte_failover.sh).
 
 ## 1. What it does
@@ -45,6 +45,10 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
   so a voice call does not knock down the 2G/EDGE backup link. Incoming calls
   still ring normally. If both fibre and LTE are down (`WAN none`), outgoing
   calls are allowed.
+  *Update 2026-12-22:* the backup is real LTE since 2026-12-20, and there the one
+  call tested (incoming, 96 s) stayed on LTE and didn't disturb the data
+  (doc 23 §8). So the reason for this rule may be gone. It's still in place: one
+  incoming call isn't enough proof, and outgoing calls on LTE weren't tested.
 - **Emergency numbers:** `119`, `110`, `1990`, and `112` always go out (even
   when the trunk is paused or during a fibre outage), unless a mobile call is
   already up, in which case you hear busy.
@@ -96,7 +100,7 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
 
 ## 5. Where calls show
 
-- **House → Calls** (doc 21): Shows both **House** (internal/SIP) and **Mobile**
+- **House → Calls** (not published): Shows both **House** (internal/SIP) and **Mobile**
   calls in one table, newest first, with a **Line** column. Forwarded mobile
   calls show ` (forwarded)` after the result.
 - **Call log file:** `mobiled` appends rows to `/srv/log/mobiletrunk/calls.csv`
@@ -167,6 +171,9 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
 ## 8. What wasn't tested yet
 
 - A real emergency call (dry-run routing only; see caveat in §3).
+- An outgoing call since the SIM moved to LTE (2026-12-20). An **incoming** one
+  was tested on 2026-12-22: 96 s, answered on the house phone, sound fine both
+  ways, and it stayed on LTE (doc 23 §8).
 - Remaining optional G3 / follow-up live checks:
   - Re-verify `calls.csv` `ext=204` attribution on a normal (non-direct-dial)
     incoming call after the `caller.number` fix.

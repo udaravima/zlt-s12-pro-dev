@@ -1,0 +1,9 @@
+# /etc/hotplug.d/usb/45-modem-recovery: sourced (not executed) by hotplug-call.
+# Keeps smsd's port name stable across modem restarts; the logic is in modem-restart.
+case "$PRODUCT" in 1782/4055/*) ;; *) exit 0 ;; esac
+: "${MR_BIN:=/usr/sbin/modem-restart}"
+case "$ACTION" in
+	remove) $MR_BIN usb-remove ;;
+	add) [ "$DEVTYPE" = usb_device ] && ( $MR_BIN usb-add </dev/null >/dev/null 2>&1 & ) ;;
+esac
+exit 0

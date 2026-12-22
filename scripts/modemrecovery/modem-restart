@@ -1,0 +1,674 @@
+#!/bin/sh
+# modem-restart: probes, restart routine and repair check for the LTE modem
+# and its SMS daemon. BusyBox ash only (no stat/timeout/usleep/stty/install/od/pkill).
+
+VID=1782 PID=4055
+: "${MR_SYSFS:=/sys}" "${MR_PROC:=/proc}" "${MR_DEV:=/dev}"
+: "${MR_RUN:=/var/run/modem-recovery}" "${MR_LOCK:=/var/run/modem-restart.lock}" "${MR_LOG:=/srv/log/modem-restarts.log}"
+: "${MR_SMSD_CONF:=/etc/smsd.conf}" "${MR_INIT:=/etc/init.d}"
+: "${MR_CALLFLAG:=/tmp/mobile-call}" "${MR_TRUNK_APPLIED:=/etc/mobiletrunk.applied}" "${MR_LTE_MISSES:=/var/run/lte-standby.misses}"
+: "${MR_NOTIFY:=/usr/sbin/house-notify}" "${MR_NETIFD_PROTO:=/lib/netifd/netifd-proto.sh}"
+: "${MR_MOBILED_PID:=/var/run/mobiled.pid}" "${MR_TICK:=1}" "${MR_GCOM:=/etc/gcom}"
+
+TAB=$(printf '\t')
+now() { echo "${MR_NOW:-$(date +%s)}"; }
+cfg() { uci -q get "modemrecovery.main.$1" 2>/dev/null || echo "$2"; }
+# cfg_num <option> <default> <min>: the option as a plain decimal integer >= min (at most
+# 9 digits, no leading zero), else the default. A garbage or too-small value must never
+# open a safety limit (a 0 gap, a 1-check escalation), so it falls back instead.
+cfg_num() {
+	local v
+	v=$(cfg "$1" "$2")
+	case $v in ''|*[!0-9]*|0?*) echo "$2"; return ;; esac
+	{ [ ${#v} -le 9 ] && [ "$v" -ge "$3" ]; } || { echo "$2"; return; }
+	echo "$v"
+}
+# auto_on: the one reading of the "auto" switch (status and the gate); only these words mean on
+auto_on() { case $(cfg auto 1) in 1|on|yes|true|enabled) return 0 ;; esac; return 1; }
+file_age() { echo $(( $(now) - $(date -r "$1" +%s) )); }	# seconds since mtime
+log_line() { logger -t modem-restart "$@"; }
+mask() { sed -E 's/\+?[0-9]{4,}([0-9]{3})/******\1/g'; }
+
+modem_present() {
+	local d
+	for d in "$MR_SYSFS"/bus/usb/devices/*; do
+		[ "$(cat "$d/idVendor" 2>/dev/null):$(cat "$d/idProduct" 2>/dev/null)" = "$VID:$PID" ] && return 0
+	done
+	return 1
+}
+
+ifnum() {	# ttyUSBn -> USB interface number of the modem, or "-"
+	local dev
+	dev=$(readlink -f "$MR_SYSFS/class/tty/$1/device/..") || { echo -; return; }
+	[ "$(cat "$dev/../idVendor" 2>/dev/null):$(cat "$dev/../idProduct" 2>/dev/null)" = "$VID:$PID" ] || { echo -; return; }
+	cat "$dev/bInterfaceNumber" 2>/dev/null || echo -
+}
+
+smsd_device() { sed -n 's/^[[:space:]]*device[[:space:]]*=[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$MR_SMSD_CONF" 2>/dev/null | head -n 1; }
+port_map_ok() {	# all five ports exist with the expected USB interfaces
+	local n want i=0
+	for want in 08 09 0a 0b 0d; do
+		[ -e "$MR_SYSFS/class/tty/ttyUSB$i" ] || return 1
+		[ "$(ifnum ttyUSB$i)" = "$want" ] || return 1
+		i=$((i + 1))
+	done
+}
+smsd_enabled() { "$MR_INIT/smstools3" enabled; }
+
+smsd_gsm_pid() {
+	local p
+	for p in $(pidof smsd 2>/dev/null); do
+		if tr '\0' ' ' < "$MR_PROC/$p/cmdline" 2>/dev/null | grep -q GSM1; then echo "$p"; return; fi
+	done
+}
+
+smsd_state() {
+	local pid f dev t
+	modem_present || { echo absent; return; }
+	smsd_enabled || { echo off; return; }
+	port_map_ok || { echo renumbered; return; }
+	pid=$(smsd_gsm_pid)
+	if [ -n "$pid" ]; then
+		for f in "$MR_PROC/$pid"/fd/*; do
+			[ -L "$f" ] || continue
+			case $(readlink "$f") in *" (deleted)") echo stale; return;; esac
+		done
+	fi
+	dev=$(smsd_device)
+	{ [ -n "$dev" ] && [ -e "$MR_DEV/$(basename "$dev")" ]; } || { echo nodev; return; }
+	t=$(tail -n 1 "$MR_RUN/smsd-noreg" 2>/dev/null)
+	# one age rule (M1): an entry dated in the future by 5 min or more is not "now"
+	case $t in ''|*[!0-9]*) ;; *) [ $(( $(now) - t )) -lt 300 ] && [ $(( $(now) - t )) -gt -300 ] && { echo noreg; return; };; esac
+	if [ -z "$pid" ]; then
+		if [ -f "$MR_RUN/smsd-stopped" ] && [ "$(file_age "$MR_RUN/smsd-stopped")" -lt 120 ]; then echo starting; else echo stopped; fi
+		return
+	fi
+	echo ok
+}
+
+call_active() { [ -f "$MR_CALLFLAG" ] && [ "$(file_age "$MR_CALLFLAG")" -lt 7200 ]; }
+
+fibre_up() {
+	ifstatus "$(uci -q get housemsg.watch.fibre_iface 2>/dev/null || echo slt_internet_wan)" 2>/dev/null | grep -q '"up": true'
+}
+
+# run_dir_ok: refuse symlinked run dir or lock (a low-privilege user could plant one);
+# otherwise create the run dir, root-only. Logs once per refusal.
+run_dir_ok() {
+	if [ -L "$MR_RUN" ] || [ -L "$MR_LOCK" ]; then
+		log_line "refusing to run: $MR_RUN or $MR_LOCK is a symlink"
+		return 1
+	fi
+	mkdir -p "$MR_RUN" && chmod 700 "$MR_RUN"
+}
+
+# fresh = -600 < age < 600: a lock dated in the future (wrong clock) is not fresh forever
+lock_fresh() { local a; [ -d "$MR_LOCK" ] && a=$(file_age "$MR_LOCK") && [ "$a" -lt 600 ] && [ "$a" -gt -600 ]; }
+
+cmd_status() {
+	local n m a
+	if modem_present; then echo "Modem: present"; else echo "Modem: absent"; fi
+	echo "Ports: $(for n in 0 1 2 3 4; do echo -n "ttyUSB$n=$(ifnum ttyUSB$n) "; done)$(port_map_ok && echo '(map ok)' || echo '(map WRONG)')"
+	echo "SMS: $(smsd_state)"
+	if [ -d "$MR_LOCK" ]; then
+		echo "Lock: $(cat "$MR_LOCK/who" 2>/dev/null || echo unknown), $(cat "$MR_LOCK/reason" 2>/dev/null || echo unknown), $(file_age "$MR_LOCK") s old"
+	else echo "Lock: none"; fi
+	auto_on && a=on || a=off
+	echo "Automatic restarts: $a"
+	echo "Automatic restarts in the last 24 h: $(auto_count_24h) of $(cfg_num daily_cap 3 0)"
+	echo "Last restarts:"
+	if [ -s "$MR_LOG" ]; then
+		tail -n 5 "$MR_LOG" | while IFS= read -r line; do
+			e=${line%%"$TAB"*}; rest=${line#*"$TAB"}
+			d=$(date -d "@$e" '+%Y-%m-%d %H:%M' 2>/dev/null) || d=$e
+			m=$(printf %s "$rest" | awk -F'\t' '{printf "%s %s %s %ss", $1, $2, $3, $4}')
+			r=$(printf %s "$rest" | awk -F'\t' '{print $5}' | mask)
+			echo "  $d $m $r"
+		done
+	else echo "  none"; fi
+}
+
+# ---- the restart routine -------------------------------------------------
+
+tick() {	# one wait step; keeps the lock fresh; MR_TEST_TICK is the test world's clock
+	[ "$MR_TICK" = 0 ] || sleep "$MR_TICK"
+	[ ! -d "$MR_LOCK" ] || touch "$MR_LOCK"
+	[ -z "$MR_TEST_TICK" ] || eval "$MR_TEST_TICK"
+}
+
+# adb_bounded <steps> <outfile> <adb args>: no timeout applet here, so run adb as a
+# background job next to a killer job that sleeps N whole seconds (steps x tick, at
+# least 1) and then kills adb. Normal calls finish at once and the killer is reaped.
+# Returns 0 on success, 1 if adb failed, 124 if the killer had to fire.
+adb_bounded() {
+	local steps=${MR_ADB_STEPS:-$1} out=$2 tk=${MR_ADB_TICK:-$MR_TICK} nsec
+	local rc="$MR_LOCK/adb.rc" pf="$MR_LOCK/adb.pid" kf="$MR_LOCK/adb.killer" kd="$MR_LOCK/adb.killed" job killer
+	shift 2
+	nsec=$((steps * tk)); [ "$nsec" -ge 1 ] || nsec=1
+	rm -f "$rc" "$pf" "$kf" "$kd" "$out"
+	( sh -c 'echo $$ > "$1"; shift; exec "$@"' sh "$pf" adb "$@" > "$out" 2>/dev/null; echo $? > "$rc" ) &
+	job=$!
+	( sh -c 'echo $$ > "$1"; exec sleep "$2"' sh "$kf" "$nsec"; : > "$kd"; command kill "$(cat "$pf" 2>/dev/null)" 2>/dev/null ) &
+	killer=$!
+	wait "$job" 2>/dev/null
+	command kill "$killer" 2>/dev/null
+	command kill "$(cat "$kf" 2>/dev/null)" 2>/dev/null
+	wait "$killer" 2>/dev/null
+	[ ! -e "$kd" ] || return 124
+	[ "$(cat "$rc" 2>/dev/null)" = 0 ]
+}
+
+read_uptime() {	# modem uptime in whole seconds, via adb; empty (rc 1) if unreadable
+	local v
+	adb_bounded 10 "$MR_LOCK/up.out" shell cat /proc/uptime || return 1
+	v=$(sed -n '1s/[^0-9].*//p' "$MR_LOCK/up.out" | head -n 1)
+	case $v in ''|*[!0-9]*) return 1;; esac
+	echo "$v"
+}
+
+smsd_start_if_needed() {	# rule: only when enabled and no smsd runs; always drop the marker
+	if smsd_enabled && [ -z "$(pidof smsd 2>/dev/null)" ]; then "$MR_INIT/smstools3" start; fi
+	rm -f "$MR_RUN/smsd-stopped"
+}
+
+mobiled_ok() {
+	local pid f
+	pid=$(cat "$MR_MOBILED_PID" 2>/dev/null)
+	[ -n "$pid" ] || return 1
+	for f in "$MR_PROC/$pid"/fd/*; do
+		[ "$(readlink "$f" 2>/dev/null)" = "$MR_DEV/ttyUSB0" ] && return 0
+	done
+	return 1
+}
+
+lte_dev() { ifstatus wwan_4 2>/dev/null | sed -n 's/.*"l3_device": *"\([^"]*\)".*/\1/p' | head -n 1; }
+wwan_up() { ifstatus wwan 2>/dev/null | grep -q '"up": true'; }
+
+# restart_modem <manual|auto> <who> <reason>   (MR_FORCE=1 skips the call check)
+# rc: 0 ok, 1 failed, 2 refused (modem absent / lock held), 3 call in progress
+# smsd_stop_and_wait [step]: step is the wait function; the restart routine uses tick
+# (it keeps its lock fresh), the usb hook passes wait_step (the lock isn't its own).
+smsd_stop_and_wait() {
+	local n=0 step=${1:-tick}
+	"$MR_INIT/smstools3" stop
+	: > "$MR_RUN/smsd-stopped"
+	while [ -n "$(pidof smsd 2>/dev/null)" ] && [ "$n" -lt 10 ]; do $step; n=$((n + 1)); done
+	[ -z "$(pidof smsd 2>/dev/null)" ] || log_line "smsd still running 10 s after stop; continuing"
+}
+
+restart_modem() { ( restart_body "$@" ); }
+
+restart_body() {
+	local kind=$1 who reason up_before t_sent el up_after n i d p ms v t0 t_vanish away=0 res=ok
+	local sms="not checked" lte="not checked" mob proof="not checked" when todo="" subj list
+	who=$(printf %s "$2" | mask | tr '\t\n' '  ')
+	reason=$(printf %s "$3" | mask | tr '\t\n' '  ')
+	[ -e "$MR_TRUNK_APPLIED" ] && mob="not checked" || mob="not installed"
+	modem_present || { log_line "restart refused: modem not present ($who: $reason)"; return 2; }
+	run_dir_ok || return 2
+	# no mkdir of the log's folder here: after an extroot failure /srv/log would be made on
+	# the 4 MiB internal flash. The installer creates it; a failed append is handled below.
+	if ! mkdir "$MR_LOCK" 2>/dev/null; then
+		lock_fresh && { log_line "restart refused: another restart is running ($who: $reason)"; return 2; }
+		rm -rf "$MR_LOCK"
+		mkdir "$MR_LOCK" 2>/dev/null || { log_line "restart refused: lock busy ($who: $reason)"; return 2; }
+	fi
+	trap 'rm -rf "$MR_LOCK"' EXIT
+	# a manual restart ignores HUP (cmd_restart): a dropped ssh session must not kill it halfway
+	if [ -n "$MR_NOHUP" ]; then trap '' HUP; trap 'rm -rf "$MR_LOCK"; exit 1' INT TERM
+	else trap 'rm -rf "$MR_LOCK"; exit 1' INT TERM HUP; fi
+	echo "$kind" > "$MR_LOCK/kind"; echo "$who" > "$MR_LOCK/who"
+	echo "$reason" > "$MR_LOCK/reason"; now > "$MR_LOCK/started"
+	if call_active && [ -z "$MR_FORCE" ]; then log_line "restart deferred: call in progress ($who: $reason)"; return 3; fi
+	when=$(date '+%Y-%m-%d %H:%M')
+	t0=$(now)
+
+	smsd_stop_and_wait
+	up_before=$(read_uptime)
+	if call_active && [ -z "$MR_FORCE" ]; then smsd_start_if_needed; log_line "restart deferred: call in progress ($who: $reason)"; return 3; fi
+	t_sent=$(now)
+
+	# reboot chain, each followed by up to 30 s of waiting for USB to vanish
+	for i in 1 2; do
+		if [ "$i" = 2 ] && call_active && [ -z "$MR_FORCE" ]; then
+			smsd_start_if_needed; log_line "restart deferred: call in progress ($who: $reason)"; return 3
+		fi
+		if [ "$i" = 1 ]; then adb_bounded 10 "$MR_LOCK/rb.out" reboot; else adb_bounded 10 "$MR_LOCK/rb.out" shell reboot; fi
+		n=0; while modem_present && [ "$n" -lt 30 ]; do tick; n=$((n + 1)); done
+		modem_present || break
+	done
+	if modem_present; then
+		res=failed:vanish
+		smsd_start_if_needed
+	else
+		t_vanish=$(now)
+		n=0
+		while ! { modem_present && port_map_ok; } && [ "$n" -lt 180 ]; do tick; n=$((n + 1)); done
+		away=$(( $(now) - t_vanish ))
+		if ! { modem_present && port_map_ok; }; then res=failed:back; fi
+	fi
+
+	if [ "$res" = ok ]; then
+		# SMS: the usb hook normally starts smsd; if it hasn't after 60 s, do it here
+		if smsd_enabled; then
+			n=0; while [ -z "$(smsd_gsm_pid)" ] && [ "$n" -lt 60 ]; do tick; n=$((n + 1)); done
+			if [ -z "$(smsd_gsm_pid)" ]; then
+				smsd_start_if_needed
+				n=0; while [ -z "$(smsd_gsm_pid)" ] && [ "$n" -lt 10 ]; do tick; n=$((n + 1)); done
+			fi
+			rm -f "$MR_RUN/smsd-stopped"
+			if [ -n "$(smsd_gsm_pid)" ]; then sms=ok; else sms="not back"; fi
+		else
+			rm -f "$MR_RUN/smsd-stopped"; sms="off on purpose"
+		fi
+
+		# LTE
+		if [ "$(uci -q get network.wwan.auto 2>/dev/null)" = 0 ] || [ "$(uci -q get network.wwan.disabled 2>/dev/null)" = 1 ]; then
+			lte="off on purpose"
+		else
+			n=0; while ! wwan_up && [ "$n" -lt 60 ]; do tick; n=$((n + 1)); done
+			if ! wwan_up; then
+				( . "$MR_NETIFD_PROTO"; proto_set_available wwan 1 ) >/dev/null 2>&1
+				ifup wwan
+			fi
+			lte="not back"; n=0
+			while [ "$n" -lt 120 ]; do
+				d=$(lte_dev)
+				if [ -n "$d" ]; then
+					if p=$(ping -q -c 1 -W 5 -I "$d" 1.1.1.1 2>/dev/null); then
+						ms=$(echo "$p" | sed -n 's|.*= [0-9.]*/\([0-9.]*\)/.*|\1|p' | head -n 1)
+						lte="ok (ping ${ms%%.*} ms)"; break
+					fi
+					n=$((n + 5))
+				fi
+				tick; n=$((n + 1))
+			done
+		fi
+
+		# mobile line
+		if [ -e "$MR_TRUNK_APPLIED" ]; then
+			n=0; while ! mobiled_ok && [ "$n" -lt 30 ]; do tick; n=$((n + 1)); done
+			if ! mobiled_ok; then
+				v=$(cat "$MR_MOBILED_PID" 2>/dev/null)
+				[ -z "$v" ] || kill -USR2 "$v"
+				n=0; while ! mobiled_ok && [ "$n" -lt 30 ]; do tick; n=$((n + 1)); done
+			fi
+			if mobiled_ok; then mob=ok; else mob="not back"; fi
+		fi
+
+		# proof: the modem's uptime must have dropped
+		proof="not available (no uptime before restart)"
+		if [ -n "$up_before" ]; then
+			proof="not available (no uptime after restart)"
+			for i in 1 2 3; do
+				up_after=$(read_uptime) && break
+				up_after=""; tick; tick; tick
+			done
+			if [ -n "$up_after" ]; then
+				el=$(( $(now) - t_sent ))
+				if [ "$up_after" -lt "$up_before" ] || [ "$up_after" -lt $((el + 5)) ]; then
+					proof="ok (uptime $up_after s, was $up_before s)"
+				else
+					proof="failed (uptime $up_after s, was $up_before s)"; res=failed:proof
+				fi
+			fi
+		fi
+	fi
+
+	{ printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(now)" "$kind" "$who" "$res" "$away" "$reason" >> "$MR_LOG"; } 2>/dev/null ||
+		log_line "can't write $MR_LOG; restart not recorded"
+
+	case $res in
+		failed:vanish) todo="adb couldn't restart the modem; check adb devices on the router" ;;
+		failed:back) todo="the modem didn't return to USB; it needs a power cut (a soft router reboot doesn't restart it)" ;;
+		failed:proof) todo="USB came back but the modem's uptime didn't reset; check adb shell cat /proc/uptime" ;;
+	esac
+	local body
+	body="Started by: $who
+Reason: $reason
+When: $when
+Modem away: $away s
+SMS: $sms
+LTE: $lte
+Mobile line: $mob
+Proof: $proof
+Automatic restarts in the last 24 h: $(auto_count_24h) of $(cfg_num daily_cap 3 0)"
+	[ -z "$todo" ] || body="$body
+What to do: $todo"
+	if [ "$res" = ok ]; then
+		list=""
+		[ "$sms" != "not back" ] || list="SMS"
+		[ "$lte" != "not back" ] || list="${list:+$list, }LTE"
+		[ "$mob" != "not back" ] || list="${list:+$list, }mobile line"
+		if [ -z "$list" ]; then
+			"$MR_NOTIFY" notice modem-restart 0 "Modem restarted: $reason" "$body"
+		else
+			"$MR_NOTIFY" notice modem-restart 0 "Modem restarted, but $list not back: $reason" "$body"
+		fi
+		return 0
+	fi
+	"$MR_NOTIFY" notice modem-restart-failed 0 "Modem restart failed (${res#failed:}): $reason" "$body"
+	return 1
+}
+
+cmd_restart() {
+	local reason="" rc
+	MR_FORCE=
+	while [ $# -gt 0 ]; do
+		case $1 in
+			--reason) [ $# -ge 2 ] || { echo "usage: modem-restart restart [--reason TEXT] [--force]" >&2; return 2; }; reason=$2; shift 2 ;;
+			--force) MR_FORCE=1; shift ;;
+			*) echo "usage: modem-restart restart [--reason TEXT] [--force]" >&2; return 2 ;;
+		esac
+	done
+	# ignore HUP so the routine finishes and reports even if the ssh session drops;
+	# a HUP after "adb reboot" would otherwise drop the lock before the remove events
+	# arrive and mail a false "restarted on its own"
+	trap '' HUP
+	MR_NOHUP=1 restart_modem manual manual "${reason:-manual restart}"
+	rc=$?
+	case $rc in
+		0) echo "Modem restarted; a report was mailed." ;;
+		1) echo "Modem restart FAILED; see the mailed report or: modem-restart status" ;;
+		2) echo "Refused: the modem is absent or another restart is running." ;;
+		3) echo "Not restarted: a call is in progress (use --force to override)." ;;
+	esac
+	return $rc
+}
+
+# ---- automatic restarts: daily cap and minimum gap -------------------------
+
+# auto_epochs: epochs of auto log lines newer than 24 h (future ones count), oldest first
+auto_epochs() {
+	[ -f "$MR_LOG" ] || return 0
+	awk -F'\t' -v lim=$(( $(now) - 86400 )) '$2 == "auto" && $1 ~ /^[0-9]+$/ && $1 + 0 > lim { print $1 }' "$MR_LOG" | sort -n
+}
+auto_count_24h() { auto_epochs | wc -l | tr -d ' '; }
+auto_last() {	# epoch of the newest auto line (any age), or empty
+	[ -f "$MR_LOG" ] || return 0
+	awk -F'\t' '$2 == "auto" && $1 ~ /^[0-9]+$/ && $1 + 0 > m { m = $1 + 0 } END { if (m) print m }' "$MR_LOG"
+}
+
+# auto_allowed: return 0 when an automatic restart may run now; else print why and return 1
+auto_allowed() {
+	local d last ret m gap
+	auto_on || { echo disabled; return 1; }
+	d=$(dirname "$MR_LOG")
+	{ [ -d "$d" ] && [ -w "$d" ]; } || { echo nolog; return 1; }
+	{ [ ! -e "$MR_LOG" ] || { [ -f "$MR_LOG" ] && [ -w "$MR_LOG" ]; }; } || { echo nolog; return 1; }
+	[ "$(auto_count_24h)" -lt "$(cfg_num daily_cap 3 0)" ] || { echo cap; return 1; }
+	m=$(auto_last)
+	ret=$(cat "$MR_RUN/returned" 2>/dev/null)
+	case $ret in ''|*[!0-9]*) ret="" ;; esac
+	if [ -n "$ret" ] && { [ -z "$m" ] || [ "$ret" -gt "$m" ]; }; then m=$ret; fi
+	gap=$(cfg_num min_gap 30 1)
+	# an entry dated in the future (wrong clock at boot) makes the difference negative: blocked
+	[ -z "$m" ] || [ $(( $(now) - m )) -ge $(( gap * 60 )) ] || { echo gap; return 1; }
+	return 0
+}
+
+send_cap_mail() {
+	local first until prev body e r hh
+	first=$(auto_epochs | head -n 1)
+	[ -n "$first" ] || return 0
+	until=$((first + 86400))
+	prev=$(cat "$MR_RUN/cap-mailed" 2>/dev/null)
+	case $prev in ''|*[!0-9]*) ;; *) [ "$prev" -lt "$(now)" ] || return 0 ;; esac
+	body=""
+	for e in $(auto_epochs); do
+		r=$(awk -F'\t' -v e="$e" '$2 == "auto" && $1 == e { print $6; exit }' "$MR_LOG")
+		body="${body}Restart: $(date -d "@$e" +%H:%M) - $r
+"
+	done
+	hh=$(date -d "@$until" +%H:%M)
+	body="${body}Paused until: $hh
+Automatic restarts in the last 24 h: $(auto_count_24h) of $(cfg_num daily_cap 3 0)"
+	mkdir -p "$MR_RUN"
+	"$MR_NOTIFY" notice modem-restart-cap 0 "Automatic modem restarts paused until $hh" "$body"
+	echo "$until" > "$MR_RUN/cap-mailed"
+}
+
+# cmd_auto <who> <reason...>: rc 4 not allowed; else restart_modem's rc
+cmd_auto() {
+	local who=$1 reason why
+	[ $# -ge 1 ] || { echo "usage: modem-restart auto <who> <reason...>" >&2; return 2; }
+	shift; reason="$*"
+	run_dir_ok || return 2
+	if why=$(auto_allowed); then
+		restart_modem auto "$who" "$reason"
+		return $?
+	fi
+	case $why in
+		# once an hour per reason: a lasting refusal is asked again every minute by cron
+		nolog) log_hourly auto-nolog "can't write $MR_LOG; automatic restarts off until it can" ;;
+		cap) log_hourly auto-cap "automatic restart not done (cap): $(printf %s "$who: $reason" | mask)"; send_cap_mail ;;
+		*) log_hourly "auto-$why" "automatic restart not done ($why): $(printf %s "$who: $reason" | mask)" ;;
+	esac
+	return 4
+}
+
+# ---- the once-a-minute check (cron) ----------------------------------------
+
+# log_hourly <key> <text>: log at most once an hour per key (epoch kept in $MR_RUN)
+log_hourly() {
+	local f="$MR_RUN/logged-$1" last
+	last=$(cat "$f" 2>/dev/null)
+	case $last in ''|*[!0-9]*) last="" ;; esac
+	[ -z "$last" ] || [ $(( $(now) - last )) -ge 3600 ] || [ "$last" -gt "$(now)" ] || return 0
+	log_line "$2"
+	mkdir -p "$MR_RUN"; now > "$f"
+}
+
+send_unplanned_mail() {
+	local e call w body
+	read -r e call < "$MR_RUN/unplanned"
+	case $e in ''|*[!0-9]*) e=$(now) ;; esac
+	case $call in call=yes) call=yes ;; *) call=no ;; esac
+	w=$(date -d "@$e" '+%Y-%m-%d %H:%M')
+	body="When: $w
+Mobile-line call at the time: $call
+Last mobile-line log lines:
+$(logread -e mobiled 2>/dev/null | tail -n 5 | mask)"
+	"$MR_NOTIFY" notice modem-unplanned 6 "The modem restarted on its own at $(date -d "@$e" +%H:%M)" "$body"
+	rm -f "$MR_RUN/unplanned"
+}
+
+# trim_run <file>: keep the last 500 lines (the handler appends on every alarm; RAM only)
+trim_run() {
+	local f=$1 n
+	[ -f "$f" ] && [ "$(wc -l < "$f")" -gt 500 ] || return 0
+	n=$(mktemp "$MR_RUN/.trim.XXXXXX") || return 0
+	if tail -n 500 "$f" > "$n"; then mv "$n" "$f"; else rm -f "$n"; fi
+}
+
+# alarm_ladder: smsd-alarm escalation (spec 6.3b); only called when smsd looks ok
+alarm_ladder() {
+	local f="$MR_RUN/smsd-alarms" step="$MR_RUN/alarm-step" min newest start s
+	min=$(( $(cfg_num smsd_alarm_min 10 1) * 60 ))
+	[ -f "$f" ] || { rm -f "$step"; return 0; }
+	# newest epoch and the start of the unbroken (gaps <= 180 s) run that ends there
+	set -- $(grep -E '^[0-9]+$' "$f" | sort -nr | awk 'NR == 1 { n = p = s = $1; next } { if (p - $1 > 180) exit; s = p = $1 } END { if (NR) print n, s }')
+	newest=$1; start=$2
+	if [ -z "$newest" ] || [ $(( $(now) - newest )) -ge 180 ]; then rm -f "$step"; return 0; fi
+	# a step left over from an earlier streak (it began after this step was written) is
+	# not step 2 of this one: forget it and treat this streak as a new step 1
+	if [ -f "$step" ]; then
+		s=$(sed -n '1s/^smsd //p' "$step")
+		case $s in ''|*[!0-9]*) rm -f "$step"; return 0 ;; esac
+		[ "$start" -le "$s" ] || rm -f "$step"
+	fi
+	if [ ! -f "$step" ]; then
+		if [ $(( newest - start )) -ge "$min" ]; then
+			log_line "smsd alarms for $(( (newest - start) / 60 )) min; restarting smsd"
+			"$MR_INIT/smstools3" restart
+			mkdir -p "$MR_RUN"; echo "smsd $(now)" > "$step"
+		fi
+		return 0
+	fi
+	if [ $(( $(now) - s )) -gt "$min" ]; then
+		if fibre_up; then
+			cmd_auto sms-check "smsd gets no answer from the modem" >/dev/null
+			rm -f "$step"
+		fi
+	fi
+	return 0
+}
+
+# apn_assigned: the APN the network gave context 1 (AT+CGCONTRDP), in lower case; empty if
+# unreadable. gcom, not a bare read/printf: with the port's default settings the tty echoes
+# the modem's own words back at it (doc 17), and gcom ends by itself (at most about 15 s).
+apn_assigned() {
+	cat > "$MR_LOCK/apn.gcom" <<'GCOM'
+opengt
+ set com 115200n81
+ set comecho off
+ set senddelay 0.02
+ waitquiet 1 0.2
+ flash 0.1
+ let n=0
+ send "AT+CGCONTRDP=1^m"
+:next
+ let n=n+1
+ if n > 12 goto fail
+ get 1 "^j" $s
+ if len($s) < 12 goto next
+ if $left($s,11) = "+CGCONTRDP:" goto found
+ goto next
+:found
+ print $s
+ exit 0
+:fail
+ exit 1
+GCOM
+	gcom -d "$MR_DEV/ttyUSB3" -s "$MR_LOCK/apn.gcom" 2>/dev/null | tr -d '\r' |
+		sed -n 's/^+CGCONTRDP: *1,[0-9]*,\([^,]*\).*/\1/p' | head -n 1 | tr 'A-Z' 'a-z'
+}
+
+# apn_rejoin: on LTE the network fixes the APN at the moment the modem joins, and after a
+# restart the modem joins with its own default, before the router's dial sets ours (measured
+# 2026-12-22: nothing in the modem's own settings changes that). So once per return of the
+# modem: if the network gave another APN than network.wwan.apn, join again (about 5 s) and
+# dial. Only while the fibre carries the house, LTE works and no call is up. One rejoin per
+# return and at most one in 30 min, so neither a network that refuses the APN nor a modem
+# that restarts on the command can cause a loop.
+apn_rejoin() {
+	local want ret age last r t
+	want=$(uci -q get network.wwan.apn 2>/dev/null | tr 'A-Z' 'a-z'); [ -n "$want" ] || return 0
+	ret=$(cat "$MR_RUN/returned" 2>/dev/null)
+	case $ret in ''|*[!0-9]*) return 0 ;; esac
+	age=$(( $(now) - ret )); [ "$age" -ge 120 ] || return 0	# let the return and its dial finish
+	# apn-checked: "<return> <tries>"; 3 tries = done with this return
+	r=""; t=""; [ ! -f "$MR_RUN/apn-checked" ] || read -r r t < "$MR_RUN/apn-checked"
+	case $t in ''|*[!0-9]*) t=0 ;; esac
+	[ "$r" = "$ret" ] || t=0
+	[ "$t" -lt 3 ] || return 0
+	last=$(cat "$MR_RUN/apn-rejoined" 2>/dev/null)
+	case $last in ''|*[!0-9]*) last=0 ;; esac
+	[ $(( $(now) - last )) -ge 1800 ] || [ "$last" -gt "$(now)" ] || return 0
+	{ port_map_ok && fibre_up && wwan_up && [ -n "$(lte_dev)" ] && [ ! -s "$MR_LTE_MISSES" ]; } || return 0
+	! call_active || return 0
+	( apn_rejoin_body "$want" "$ret" "$t" )
+	return 0
+}
+
+apn_rejoin_body() {	# in its own subshell, for the trap; it holds the restart lock
+	local got n
+	if [ -d "$MR_LOCK" ] && ! lock_fresh; then rm -rf "$MR_LOCK"; fi	# its owner died
+	mkdir "$MR_LOCK" 2>/dev/null || return 0
+	trap 'rm -rf "$MR_LOCK"' EXIT; trap 'exit 1' HUP INT TERM
+	echo "$2 $(($3 + 1))" > "$MR_RUN/apn-checked"
+	got=$(apn_assigned)
+	case $got in
+		'') log_line "can't read which APN the network assigned (try $(($3 + 1)) of 3)"; return 0 ;;
+		"$1"|"$1".*) echo "$2 3" > "$MR_RUN/apn-checked"; return 0 ;;
+	esac
+	! call_active || return 0
+	echo "$2 3" > "$MR_RUN/apn-checked"; now > "$MR_RUN/apn-rejoined"
+	log_line "the network assigned APN $got, but $1 is set; joining again"
+	if ! env COMMAND='AT+SPREATTACH' gcom -d "$MR_DEV/ttyUSB3" -s "$MR_GCOM/runcommand.gcom" >/dev/null 2>&1; then
+		log_line "the modem refused to join again; the APN stays $got"
+		return 0
+	fi
+	n=0; while [ "$n" -lt 8 ]; do tick; n=$((n + 1)); done
+	# a dial now would cut a call that came in meanwhile; lte-standby or mobiled dials after it
+	if call_active; then log_line "a call came in; leaving the dial to the watchdog"; return 0; fi
+	ifup wwan
+}
+
+# cmd_check: always exit 0 (cron). Stops after the first action.
+cmd_check() {
+	local st last
+	run_dir_ok || return 0
+	trim_run "$MR_RUN/smsd-noreg"; trim_run "$MR_RUN/smsd-alarms"
+	lock_fresh && return 0
+	modem_present || return 0
+	if [ -f "$MR_RUN/unplanned" ]; then send_unplanned_mail; return 0; fi
+	st=$(smsd_state)
+	case $st in
+		stale|stopped)
+			last=$(cat "$MR_RUN/smsd-repaired" 2>/dev/null)
+			case $last in ''|*[!0-9]*) last="" ;; esac
+			if [ -z "$last" ] || [ $(( $(now) - last )) -ge 600 ] || [ "$last" -gt "$(now)" ]; then
+				log_line "SMS daemon is $st; restarting smstools3"
+				"$MR_INIT/smstools3" restart
+				mkdir -p "$MR_RUN"; now > "$MR_RUN/smsd-repaired"
+			fi
+			return 0 ;;
+		renumbered)
+			# the fibre down means SMS-only fault: no modem restart (spec 6.3)
+			if fibre_up; then cmd_auto sms-check "SMS port renumbered" >/dev/null; fi
+			return 0 ;;
+		nodev) log_hourly nodev "no SMS device node for smsd; nothing to repair"; return 0 ;;
+		noreg) log_hourly noreg "modem not registered to the network; no repair possible"; return 0 ;;
+		ok) alarm_ladder; [ -f "$MR_RUN/alarm-step" ] || apn_rejoin ;;	# not on top of an smsd repair
+		off) apn_rejoin ;;
+	esac
+	return 0
+}
+
+# ---- the usb hotplug hook (usb-hook calls these) -----------------------------
+
+# usb-remove runs for every remove event of the modem (about 15 per departure), so it
+# must be idempotent: stop smsd only if it runs, keep the first "unplanned" line.
+cmd_usb_remove() {
+	run_dir_ok || return 0
+	if smsd_enabled && [ -n "$(pidof smsd 2>/dev/null)" ]; then smsd_stop_and_wait wait_step; fi
+	if ! lock_fresh && [ ! -e "$MR_RUN/unplanned" ]; then
+		call_active && echo "$(now) call=yes" > "$MR_RUN/unplanned" || echo "$(now) call=no" > "$MR_RUN/unplanned"
+	fi
+	return 0
+}
+
+# wait_step: like tick, but never touches $MR_LOCK (that belongs to the restart routine)
+wait_step() {
+	[ "$MR_TICK" = 0 ] || sleep "$MR_TICK"
+	[ -z "$MR_TEST_TICK" ] || eval "$MR_TEST_TICK"
+}
+
+cmd_usb_add() {
+	local n=0
+	run_dir_ok || return 0
+	now > "$MR_RUN/returned"
+	rm -f "$MR_LTE_MISSES"
+	[ -f "$MR_RUN/smsd-stopped" ] || return 0
+	while ! port_map_ok && [ "$n" -lt 60 ]; do wait_step; n=$((n + 1)); done
+	if ! port_map_ok; then log_line "modem back but ports not ready after 60 steps; smsd not started"; return 0; fi
+	smsd_start_if_needed
+}
+
+main() {
+	case "$1" in
+		smsd-state) smsd_state ;;
+		status) cmd_status ;;
+		restart) shift; cmd_restart "$@" ;;
+		auto) shift; cmd_auto "$@" ;;
+		check) cmd_check; return 0 ;;
+		usb-remove) cmd_usb_remove ;;
+		usb-add) cmd_usb_add ;;
+		*) echo "usage: modem-restart smsd-state | status | restart [--reason TEXT] [--force] | auto <who> <reason...> | check" >&2; return 2 ;;
+	esac
+}
+
+[ -n "$MR_LIB" ] && return 0 2>/dev/null
+main "$@"
+exit $?

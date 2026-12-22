@@ -1,8 +1,7 @@
 #!/bin/sh
 # Runs ON THE ROUTER (OpenWrt 25.x, BusyBox ash).
 #
-# Three home networks: yours (unchanged), IoT and guest (spec:
-# docs/superpowers/specs/2026-12-07-three-networks-design.md).
+# Three home networks: yours (unchanged), IoT and guest (doc 19).
 #
 #   status        check that both new networks are in place and correctly
 #                 fenced: interfaces, Wi-Fi, DHCP/DNS, firewall, speed caps,

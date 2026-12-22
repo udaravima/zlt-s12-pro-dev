@@ -113,6 +113,19 @@ During modem security hardening, engineers noticed `engpc` listening on open TCP
 **The Trap:** Reading the modem's early init script (`/etc/init.d/usbenumfirst`) revealed that it reads `engpc.ini` to decide which USB gadget functions to bind. Disabling `engpc` at boot removes `ttyUSB1` and `ttyUSB2` from the USB descriptor—causing the router's kernel to **renumber** `ttyUSB3` and `ttyUSB4` to `ttyUSB1` and `ttyUSB2`, silently breaking both LTE internet and SMS on the next modem power cycle!  
 **Engineering Lesson:** Never modify USB gadget composition without auditing host-side device enumeration (or binding by USB interface number / `bInterfaceNumber` rather than sequential `ttyUSB*` index).
 
+### Case Study 1.3: The Port That Came Back Under Another Name
+One evening the modem was restarted during unrelated work. Internet and voice recovered within two minutes. SMS stayed dead for **12.5 hours**, and the alerts said "modem missing" although the modem was working.
+
+**Root Cause, link by link:**
+1. The SMS daemon keeps its port open all the time. When the modem left the USB bus, the daemon still held a file descriptor on `/dev/ttyUSB4`.
+2. The kernel can't give a minor number to a new device while a process still holds the old one. So when the modem returned, its SMS port got the next free name: `ttyUSB5`.
+3. The daemon kept retrying the dead `ttyUSB4`. The device behind it no longer existed.
+4. The monitoring searched for the *name* `ttyUSB4`, so it reported the wrong fault.
+
+**The timing problem inside the fix:** a hotplug hook has to stop the daemon *before* the modem returns, about 17 s after it left. The obvious trigger is the `remove` event of the USB device itself. Measured on the router, one departure produced 15 `remove` events, handled at about two per second, and the device's own event came **last**, at +10 s. Waiting for it leaves 7 s. Acting on the *first* `remove` of any kind leaves about 16 s.
+
+**Engineering Lessons:** a device name is not an identity (match the USB vendor/product ID). An open file descriptor outlives the hardware behind it. And measure the order of events before you choose which one to trust.
+
 ---
 
 ## 4. Cross-Compilation & The 32-Bit Kernel ABI Trap

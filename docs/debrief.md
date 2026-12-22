@@ -1,6 +1,6 @@
 # ZLT S12 Pro — Debrief
 
-*Written 2026-09-26 end-of-day, updated 2026-10-02 and 2026-10-11. A from-the-beginning
+*Written 2026-09-26 end-of-day, updated 2026-10-02, 2026-10-11 and 2026-12-22. A from-the-beginning
 briefing for someone (including a future session) who needs the whole picture
 fast. Pointers go to the numbered docs; this file tells the story.*
 
@@ -27,6 +27,28 @@ Scope grew in seven phases, each documented in its own doc:
 7. **Home PBX** — Asterisk on the router, LAN-only, with the phone as
    extension 100, SIP accounts for LAN devices and an AudioSocket hook for
    apps and AI agents (doc 11).
+
+It kept growing after that: SMS, a firewall check-up, a rebuild runbook, web
+pages for the phone, LTE failover, IoT and guest Wi-Fi, the SIM as a phone
+line, and a modem that repairs itself. The README's timeline has the full
+list.
+
+## Where it stands (2026-12-22)
+
+The sections below were written in October and are kept as history. These are
+the points where they no longer match the router:
+
+| Topic | October | Now |
+|---|---|---|
+| SIM and network | Mobitel, 2G (EDGE) | **Dialog, LTE since 2026-12-20**: 1–8 Mbit/s down (doc 23 §7) |
+| Why LTE works now | thought to need another SIM *or* antenna work | The SIM is Dialog's. On 2026-12-08 the LTE network it found still refused it (doc 18 §2d); since a radio reset on 2026-12-20 it's accepted. Why isn't known |
+| APN | `mobitel` | `dialogbb`; the router puts it right after every modem restart |
+| ModemManager | always on ("hybrid") | **off**. By December it had the modem in state `failed`, and it probed the SMS port |
+| Route costs | fibre 10, modem 50 | fibre 10, LTE **20**, plus a watchdog and a failback hook (doc 18) |
+| Calls over the SIM | untried | the SIM is a line of the house phone system (doc 22); calls run over LTE |
+| SMS | untried, then smstools3 | survives modem restarts (doc 23) |
+| A stuck modem | restart it by hand | `modem-restart`, by hand or by itself, at most 3 a day (doc 23) |
+| `AT+SPLBAND=1,0,128,0,0,0` | "maybe a band mask" | it was one: it locks the modem to band 40 (doc 23 §7) |
 
 ## The two machines, in one paragraph each
 
@@ -62,6 +84,8 @@ bulk into the modem — it OOM-kills sshd.
   (cause 15 — national roaming denied). Mobitel LTE is not visible here at
   all; no band mask exists (restored tz.profile `SPLBAND=0,0,0,0,0,0`).
   4G here = Dialog SIM or antenna repositioning. Nothing left to configure.
+  *2026-12-22:* a Dialog SIM it was, though "nothing left to configure" was
+  wrong: SMS on LTE needed `AT+CEMODE=2` (doc 23 §7).
 - **Backup internet via the modem, as a hybrid** (doc 08 + Oct 2 update):
   ModemManager runs permanently (LuCI/SIM state, EDGE registered) while
   `wwan` (proto ncm) dials on `/dev/ttyUSB3` — no port collision. usb0 gets
@@ -130,7 +154,27 @@ Root cause unknown — until it's understood, `ip route show default` must be
 checked after every pppoe restart. (Same session lesson: test failover with
 `ifdown/ifup`, never `ip link down` — the latter once took the house
 offline and produced the 8–10 s pings that made the outage look worse
-than EDGE.)
+than EDGE.) *Later:* the watchdog now treats a vanished `wwan_4` as a failure
+and re-dials (doc 18 §2e). The cause is still unknown.
+
+**6. The port that changed its name (2026-12-17, doc 23).** Someone restarted
+the modem, and SMS was dead for 12.5 hours while the alerts blamed the wrong
+thing. The SMS program
+still held `/dev/ttyUSB4` open when the modem left USB. Linux can't reuse a
+name that is still held, so the modem's SMS port came back as `ttyUSB5`. The
+program kept talking to a port with nothing behind it. The alerts searched for
+the *name* `ttyUSB4`, so they reported the whole modem missing. The fix is
+about timing: let go of the port at the **first** sign of departure, which
+leaves about 16 s before the modem returns. Waiting for the event that says
+"the device is gone" would leave only 7, because it is handled last. Lesson:
+a device name is not an identity. Look for the USB ID.
+
+**7. Registered, but only for data (2026-12-20, doc 23 §7).** After a radio
+reset the modem joined 4G for the first time. The internet worked, and SMS was
+dead. Both answers were true: `CEREG` (data) said registered, `CREG` (voice
+and SMS) said emergency calls only. The modem's boot file asked for LTE with
+data only. A full restart didn't help, because the file is replayed at every
+start. One changed line fixed it. Lesson: "registered" is not one state.
 
 ## Decisions locked in
 
@@ -138,14 +182,17 @@ than EDGE.)
 - **Bulk data path**: adb push or raw NCM; never ssh/scp into the modem.
 - **Package storage**: Entware-style `/opt` in tmpfs + tarball on modem
   userdata, apk `--root` managed; restore over fast NCM (doc 04/05).
-- **pppoe is the primary uplink** (metric 10); modem is backup (metric 50).
+- **pppoe is the primary uplink** (metric 10); modem is backup (metric 50;
+  20 since 2026-11-18).
   Failover = plain route metrics; **no mwan3** (package not installed).
-- **Hybrid modem management** (Oct 2): ModemManager runs for LuCI/SIM/SMS;
+- ~~**Hybrid modem management**~~ (Oct 2; *ended 2026-12-22, ModemManager is off*): ModemManager runs for LuCI/SIM/SMS;
   the ncm proto owns ttyUSB3 for the data dial. All-MM data is dead — MM
   builds a PPP bearer and this firmware has no PPP server (LCP timeout).
 - **tz.profile persistence is fragile**: the file was silently restored to
   a vendor copy between Oct 1–2, wiping the Sep 26 SPTESTMODEM edit.
-  Mechanism unknown; don't trust tz.profile edits to survive.
+  Mechanism unknown; don't trust tz.profile edits to survive. *2026-12-22:*
+  this matters more now, because SMS on LTE depends on `AT+CEMODE=2` in that
+  file. The sign that it's gone is a "not registered" mail (doc 23 §7).
 - Docs: README = living status; numbered docs = historical records.
 - **Phone port loads late with a crash marker**, never from `/etc/modules.d`:
   the kernel panics on oops, so an early crash would boot-loop the router.
@@ -201,9 +248,16 @@ an Asterisk restart. The previous `world` and installed list are in
 `/root/backups/apk-prune-20261117-121544/`. Nothing else was changed.
 `router_fw_provision.sh` has still not been applied.
 
+Router and modem, December: the mobile line (package `mobiletrunk`, doc 22),
+modem recovery (`/usr/sbin/modem-restart`, a USB hook, a cron line, doc 23),
+ModemManager off, `network.wwan.apn=dialogbb`, `sqm.lte` 20000/10000, quieter
+smsd and cron logging (doc 23 §6). On the modem: the guard (doc 02) and
+`AT+CEMODE=2` in `tz.profile` (backup `tz.profile.bak-20261220` beside it).
+
 ## Open items, in priority order
 
-1. **usb0 route-vanish** (Oct 2 regression): after a pppoe restart, wwan_4's
+1. **usb0 route-vanish** (Oct 2 regression; *handled since 2026-12-13: the
+   watchdog re-dials when it happens, cause unknown*): after a pppoe restart, wwan_4's
    default route disappears (IP stays, netifd route array empties).
    Reproduce cleanly with `ifdown/ifup slt_internet_wan`, find the cause,
    then make the keepalive gateway-agnostic (it hardcodes the DHCP
@@ -216,13 +270,18 @@ an Asterisk restart. The previous `world` and installed list are in
    (doc 18). `router_lte_failover.sh status` warns if it ever does.
 1a. **Modem ports** (done 2026-11-18, doc 17): the LTE dial is on `ttyUSB3`
    and smsd on `ttyUSB4` with registration reports off. SMS receive
-   re-tested after the move. Still open: a reboot.
-2. **4G direction**: Dialog SIM test or antenna repositioning — the Oct 2
-   test proved config can't fix it (coverage + SIM).
+   re-tested after the move. ~~Still open: a reboot~~: rebooted since
+   (last on 2026-12-18), and the port map held.
+1b. **A sent text can cut the LTE session** for up to 10 minutes (seen once,
+   2026-12-22, doc 23 §9). It matters only while the fibre is down.
+2. ~~**4G direction**~~: settled. Dialog SIM on Dialog LTE since 2026-12-20
+   (doc 23 §7). What limits the speed is interference between Dialog's own
+   towers and the busy hours, so another place in the house or a directional
+   antenna could still help.
 3. **Voice/SMS exercise**: SMS round trip done 2026-10-13 with smstools3
    (doc 13); reboot test of the SMS/log paths passed after 2026-10-14. (The RJ11 handset
-   now works through the router's own SLIC and Asterisk, docs 09–11; GSM
-   voice through the modem is still untried.)
+   now works through the router's own SLIC and Asterisk, docs 09–11.)
+   *Voice done 2026-12-17:* calls over the SIM, both ways (doc 22).
 3a. **PBX follow-ups** (doc 11 §11): echo cancellation for apps, the
    Sri Lanka bell cadence, SLT SIP trunk (deferred).
 4. **Router hygiene**: luci-theme-bootstrap (1.5 MB = 45% of overlay),
@@ -232,7 +291,8 @@ an Asterisk restart. The previous `world` and installed list are in
    has not been applied live yet (doc 14 §7).
 4a. **Firewall** (doc 14): audit 0 FAIL / 8 WARN on 2026-11-15. Apply the
    provisioning (SSH key-only + LAN-only, ARI site LAN-only, drop the IPsec
-   passthrough), then reboot once to check the guard.
+   passthrough), then reboot once to check the guard. *2026-12-22:* SSH is
+   already key-only and LAN-only; audit 0 FAIL / 6 WARN. The rest is open.
 4b. **Rebuild runbook** (doc 15): every script is tested on its own; run
    the whole sequence once for real, and take a fresh LuCI backup.
    (`slic-fxs` r7 is installed since 2026-11-17.)
@@ -245,7 +305,7 @@ an Asterisk restart. The previous `world` and installed list are in
 6. **Cross-toolchain** (armv7, static musl or glibc ≥ 2.27) → tiny static
    httpd on the modem → `/opt` scheme with fast NCM restore.
 7. **tz.profile restore mechanism** — unknown what restores it; matters
-   for any future persisted-RAT strategy.
+   for any future persisted-RAT strategy, and since 2026-12-20 for SMS on LTE.
 
 ## Dead ends (don't revisit)
 
@@ -255,9 +315,13 @@ SLT VoIP VLAN 10 (no DHCP offer — needs SLT provisioning), SMS via oFono
 (no MessageManager atom), SPTESTMODEM writes from the router AT channel
 (CP-refused; dbus only), **all-ModemManager data** (MM builds a PPP
 bearer; firmware has no PPP server — LCP timeout after 30 s), **band-mask
-hunting** (Oct 2: no mask exists; the LTE blocker is coverage + SIM),
+hunting** (Oct 2: no mask exists; the LTE blocker is coverage + SIM.
+*2026-12-22:* locking a band doesn't make LTE faster either, doc 23 §7),
 **Mobitel 4G at this location** (LTE-only scan sees Dialog 413-11 only;
-Mobitel SIM roaming-denied there — needs Dialog SIM or antenna).
+Mobitel SIM roaming-denied there — needs Dialog SIM or antenna),
+**`dialogbb` in the modem's `tz.profile`** (ignored at the join; the router
+rejoins instead, doc 23 §7), **`AT+CFUN=1,1` as a modem restart** (it only
+resets the radio).
 
 ## Artifacts
 

@@ -11,7 +11,7 @@ The project outgrew its original goal. Timeline of scope:
 4. **Voice/SMS/VoIP audit** — what the phone port, SIM path, and SLT VoIP
    VLAN can actually do (doc 07).
 5. **WWAN data link** — the NCM dial path fixed and documented; internet
-   from the Mobitel SIM verified, pppoe kept as the default route (doc 08).
+   from the SIM of that time (Mobitel) verified, pppoe kept as the default route (doc 08).
 6. **RJ11 phone port revived** — the Le9641 SLIC found on the router side,
    driven from OpenWrt with two small kernel modules + Microsemi's API in
    userspace: rings, dial tone, hook detection, audio clip playback (doc 09,
@@ -41,6 +41,42 @@ The project outgrew its original goal. Timeline of scope:
    each in its own firewall zone with speed caps, a DNS fence and usage
    counters; guests are shut off while on LTE; found and fixed on the way:
    DNS-over-HTTPS had been missing since the 2026-11-05 reset (doc 19).
+15. **Mobile line** — the router's SIM is a line of the house phone system:
+   calls to the SIM ring the house phone, and any house phone can dial local
+   numbers over it (doc 22, code in `trunk/`).
+16. **Modem recovery** — SMS survives a modem restart, and the router restarts
+   a stuck modem by itself: safely, never during a call, at most 3 times a
+   day (doc 23).
+
+## Current state: modem recovery and LTE (2026-12-22, live)
+
+- **SMS survives a modem restart.** It comes back within about a minute by
+  itself, with one mail. Tested with an unannounced restart, the case that
+  killed SMS for 12.5 h on 2026-12-17 (doc 23).
+- **`modem-restart restart`** restarts the modem safely. The router does it by
+  itself when LTE has been dead for an hour or SMS can't be repaired otherwise: at most 3 in
+  24 h, never during a call.
+- **The backup internet is Dialog LTE since 2026-12-20**, not 2G: about 1 Mbit/s on a
+  busy evening, 3–8 in the morning.
+- **ModemManager is off.**
+- **Calls and texts work over LTE** (tested live). The one call tried on LTE (incoming, 96 s) left
+  the backup internet running. On 2G, a call used to stop it.
+- **SMS on LTE hangs on one line** in the modem's boot file, `AT+CEMODE=2`. That file was once
+  silently put back to the vendor's copy (October, cause unknown). If a "not registered" mail
+  comes, check that line first (doc 23 §7).
+- **Still open:** a text *sent* from the router can cut the LTE session for up to 10 minutes
+  (doc 23 §9). Restarting the modem needs a router shell; there is no SMS command or LuCI
+  button yet.
+
+## Current state: mobile line (2026-12-17, live)
+
+- **Calls to the SIM ring the house phone** (extension 100) for up to 40 s; a second phone can join
+  after 20 s. Family numbers on a list can dial an extension directly.
+- **Any house phone dials out over the SIM:** local numbers and emergency numbers only. International
+  numbers are refused in two separate places, because they cost real money.
+- **During a fibre outage normal outgoing calls are refused**, to protect the backup internet. The
+  rule dates from 2G. On LTE it may be stricter than needed (doc 22 §3).
+- **Never tested:** a real emergency call. Only the routing was checked, as a dry run.
 
 ## Current state: IoT and guest networks (2026-12-08, built live; phone tests pending)
 
@@ -86,7 +122,8 @@ The project outgrew its original goal. Timeline of scope:
   - LTE's default route survived (the Oct "route vanish" didn't recur).
   - A LAN PC saw 8 s of silence going over and about 1 s coming back.
 - **LTE is slow here** (130 ms to 9 s round trips), so it keeps the house
-  connected but not fast.
+  connected but not fast. *Update 2026-12-22:* that was 2G. The backup has been
+  real LTE since 2026-12-20, at 1–8 Mbit/s (doc 23 §7).
 - **Doesn't catch:** "fibre up but the ISP dead" (that needs mwan3-style
   health checks; mwan3 is installed but off).
 - `scripts/router_lte_failover.sh status | apply | test SECS` (doc 18).
@@ -185,6 +222,9 @@ The project outgrew its original goal. Timeline of scope:
 - **`scripts/router_fw_provision.sh`:** dry run live (9 changes planned),
   `--apply` tested on copies only. **Not applied live yet**: it switches SSH
   to key-only, which needs the owner's OK.
+- *Update 2026-12-22:* the script still hasn't been applied, but SSH is already
+  key-only and bound to the LAN bridge. The audit says 0 FAIL, 6 WARN
+  (doc 14 §1).
 
 ## Current state: PBX rebuilt after a factory reset (2026-11-05)
 
@@ -250,7 +290,19 @@ The project outgrew its original goal. Timeline of scope:
   above and doc 11.) Not upstreamable to OpenWrt as is
   (Microsemi licence; doc 09 §13).
 
-## Current state (2026-10-02, all items verified live)
+## State on 2026-10-02 (history: verified then, partly replaced since)
+
+> **What no longer holds (checked on the router 2026-12-22):**
+>
+> | Then | Now |
+> |---|---|
+> | Mobitel SIM on 2G; "4G needs a Dialog SIM" | a **Dialog SIM on Dialog LTE** (doc 23 §7) |
+> | ModemManager always on | **off**: by December it had the modem in state `failed`, and it disturbed the SMS port (doc 23 §6) |
+> | LTE at route cost 50 | cost **20**, fibre 10 (doc 18) |
+> | keepalive ping to a fixed gateway address | gone; the `lte-standby` watchdog and a failback hook do the job (doc 18) |
+> | mwan3 not installed | installed, but switched off; still not used |
+> | `usb2` management link, "not yet persisted" | never made permanent; not there today |
+> | SMS and calls untested | both work (docs 13, 22) |
 
 **Working now:**
 - Root shell on modem via adb; sshd on modem with router-key auth via
@@ -320,7 +372,10 @@ repositioning toward Mobitel LTE coverage.
   until a live call). SLT VoIP VLAN 10 gives no DHCP offer → dead end without
   SLT provisioning.
 
-**Next steps (priority order):**
+**Next steps as listed then** (*2026-12-22:* 1–3 are settled: the watchdog
+re-dials when `wwan_4` vanishes, the SIM is Dialog on LTE, SMS and calls work.
+4 matters less since the extroot, but the duplicate `wwan` entries are still
+there. 5 and 6 are open, and nothing needs them now):
 1. **Understand the usb0 route-vanish** (doc 08 update): reproduce cleanly
    with `ifdown/ifup slt_internet_wan` (NOT `ip link down` — that once took
    the house offline), find why wwan_4 loses its default route, then make
@@ -362,6 +417,8 @@ repositioning toward Mobitel LTE coverage.
 | `17-modem-serial-ports.md` | The modem's five serial ports: what each one is (matched from both ends), who uses which and why, the trap where an unread AT port poisons the next dial, recovering a dial that gave up, the check/apply script, and the finding that LTE isn't a backup route |
 | `19-home-networks.md` | IoT and guest Wi-Fi: what each network can reach, the zone and DNS design, the `https-dns-proxy` outage and fix, SQM speed caps (units and direction trap), LTE guest block, kill switch, usage counters, re-pairing gadgets, tests (phone tests pending), limits |
 | `18-lte-failover.md` | LTE as the fibre's backup: how route costs and PPPoE's keepalive do the switch, the failback hook, the simulated-cut test and its timings (router and LAN), limits (ISP-side failures, slow LTE, inbound, data use), why not mwan3 yet |
+| `22-mobile-line.md` | Mobile line: the router's SIM as a line of the house phone system (`mobiled`, `trunkd`, `modemaudio`): ringing, dialling rules and toll-fraud guards, direct-dial extensions, settings, call log, troubleshooting |
+| `23-modem-recovery.md` | Modem recovery: why a modem restart killed SMS, the USB hook and `modem-restart`, when the router restarts the modem by itself and the limits, settings and mails, install and rollback, LTE measurements (SMS on LTE, speed, APN), live tests |
 | `debrief.md` | From-the-beginning briefing: status, stories, decisions, open items |
 
 ## Artifacts
@@ -373,7 +430,7 @@ repositioning toward Mobitel LTE coverage.
   provisioning, doc 14), `router_networks.sh` (IoT and guest networks,
   doc 19), `router_extroot.sh`, `router_packages.sh` +
   `router-packages.txt` (rebuild after a reset, doc 15), `router_hep.sh`
-  (SIP capture to sngrep, doc 12 §7.1)
+  (SIP capture to sngrep, doc 12 §7.1), `modemrecovery/` (doc 23)
 - `fxs/` — RJ11 phone port: kernel modules (`kmod-slic-mt7621/`),
   `slic-fxs/` package (daemon, init script, config, dial hook),
   `luci-app-slic-fxs/` (LuCI pages, doc 16), `asterisk/`

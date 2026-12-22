@@ -12,6 +12,7 @@ packages back". It ties together scripts written separately:
 | Optional: live SIP capture to sngrep (HEP) | [`scripts/router_hep.sh`](../scripts/router_hep.sh) | 12 §7.1 |
 | Modem ports: the LTE dial and SMS each on their own AT channel | [`scripts/router_modem_ports.sh`](../scripts/router_modem_ports.sh) | 17 |
 | LTE takes over when the fibre goes, and hands back | [`scripts/router_lte_failover.sh`](../scripts/router_lte_failover.sh) | 18 |
+| SMS and LTE recover from modem restarts | [`scripts/modemrecovery/install.sh`](../scripts/modemrecovery/install.sh) | 23 |
 | IoT and guest networks: Wi-Fi, firewall zones, DNS, speed caps, usage counters | [`scripts/router_networks.sh`](../scripts/router_networks.sh) | 19 |
 
 Written 2026-11-17. **Each script was tested on the live router or on
@@ -203,6 +204,28 @@ and the failback hook (listed in `/etc/sysupgrade.conf`). A reset *without* the
 backup has neither. `apply` re-dials LTE once. `test` drops the internet for
 about 8 s at the start, runs the house on slow LTE for the rest of the cut,
 then switches back (doc 18).
+
+### Step 6b-2 — modem recovery
+
+Added 2026-12-22 (doc 23). Do it right after 6b. Needs `adb` (step 4).
+
+```sh
+/usr/bin/scp -O -r scripts/modemrecovery $R:/tmp/
+/usr/bin/ssh $R 'sh /tmp/modemrecovery/install.sh status'     # with the backup restored, expect "OK"
+/usr/bin/ssh $R 'sh /tmp/modemrecovery/install.sh apply'      # if it reports problems
+/usr/bin/ssh $R 'sh /tmp/modemrecovery/install.sh selftest'   # restarts nothing; takes minutes
+```
+
+`apply` also turns ModemManager off. Two log settings aren't in any script, so
+check them after a reset without the backup:
+
+```sh
+uci set system.@system[0].cronloglevel=9; uci commit system; /etc/init.d/cron restart
+sed -i 's/^loglevel *=.*/loglevel = 4/' /etc/smsd.conf; /etc/init.d/smstools3 restart
+```
+
+On a **brand-new modem**, SMS on LTE also needs `AT+CEMODE=2` in the modem's
+boot profile (doc 23 §7). A router reset doesn't touch it.
 
 ### Step 6d — mobile line trunk (SIM voice trunk)
 

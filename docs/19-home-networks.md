@@ -2,8 +2,7 @@
 
 Built and checked live on 2026-12-08 (OpenWrt 25.12.6, firewall4). Script:
 [`scripts/router_networks.sh`](../scripts/router_networks.sh) (`status`
-read-only, `apply`). Design and reasoning:
-`docs/superpowers/specs/2026-12-07-three-networks-design.md`.
+read-only, `apply`).
 
 **Tests with a real device (a phone joining each network) are still pending**;
 §8 lists every row. Everything else here was checked from the router and from

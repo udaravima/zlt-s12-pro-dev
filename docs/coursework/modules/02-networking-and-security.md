@@ -58,8 +58,17 @@ Providing seamless internet continuity without complex BGP requires carefully co
 - **Primary Uplink (Fibre PPPoE):** Route metric `10`. Configured with aggressive LCP echo keepalives (5 missed echoes, 1 s apart). When the fibre drops, `pppd` tears down the interface and removes the metric-10 default route within ~5–8 seconds.
 - **Backup Uplink (LTE CDC-NCM):** Route metric `20`, kept continuously registered (`defaultroute 1`). The moment the metric-10 route vanishes, the kernel immediately forwards packets over the metric-20 LTE route.
 - **Conntrack Flushing on Failback:** When fibre returns, the metric-10 route is restored. However, long-lived UDP/TCP flows (like SIP registrations or WireGuard tunnels) remain pinned to the LTE interface's NAT translation in Linux's `nf_conntrack` table! A hotplug hook must explicitly flush stale conntrack entries on failback so traffic returns to fibre immediately.
-- **Cost & Policy Awareness:** While on LTE backup, a firewall rule blocks the `guest` zone from forwarding out of `usb0` (preserving metered cellular data), and the telephony daemon (`mobiled` / `trunkd`) refuses non-emergency outgoing voice calls so a CSFB (Circuit-Switched Fallback) voice call doesn't tear down the backup LTE data session.
+- **Cost & Policy Awareness:** While on LTE backup, a firewall rule blocks the `guest` zone from forwarding out of `usb0` (preserving metered cellular data), and the telephony daemon (`mobiled` / `trunkd`) refuses non-emergency outgoing voice calls so a CSFB (Circuit-Switched Fallback) voice call doesn't tear down the backup LTE data session. (With VoLTE the call stays on LTE and the data session can survive it. Which of the two you get depends on the SIM, the modem and the network, so measure it before you fix the policy.)
 - **Why Strict `rp_filter` Breaks Multi-WAN:** Strict Reverse Path Filtering (`net.ipv4.conf.all.rp_filter=1`) drops packets arriving on an interface that isn't the current best route back to the source. In dual-WAN setups (where LTE health checks or returning packets arrive on the secondary metric-20 link), strict `rp_filter` silently drops valid traffic; loose mode (`rp_filter=2`) is required.
+
+### Case Study 2.3: The Watchdog That Exited Without a Word
+A phone call on the SIM ended the modem's data session. The backup link stayed dead for **18 hours**, with a watchdog running every five minutes the whole time. Had the fibre failed in those hours, the site would have gone offline.
+
+**Root Cause:** the parent interface (`wwan`) still reported `"up": true`. Only its child, the DHCP interface that carries the IPv4 address (`wwan_4`), was gone. The watchdog took the "link is up" branch, looked for the child's network device to ping through, found none, and ran `[ -n "$dev" ] || exit 0`. The author had written that line for a harmless start-up moment. It turned the exact failure the watchdog existed for into a **silent success**.
+
+**Fix:** "up, but without an address" counts as a failure. Two in a row trigger a new dial, and twelve in a row (one hour) hand over to a stronger remedy: restarting the modem, with a daily limit so that a fault the restart can't cure doesn't cause an endless loop.
+
+**Engineering Lessons:** in a health check, "I couldn't measure" must never share an exit path with "healthy". Test data flow, not interface flags. And give every automatic remedy a next step *and* a limit.
 
 ---
 

@@ -132,7 +132,7 @@ That's harmless: smsd uses the paths from the config.
 |---|---|
 | Read received SMS | `ls -lt /root/spool/sms/incoming/`, then `cat` a file. Headers `From:`, `Sent:`, then a blank line, then the text |
 | Send an SMS | `printf 'To: 947XXXXXXXX\n\nHello\n' > /tmp/m && mv /tmp/m /root/spool/sms/outgoing/msg1` (international format without `+`; write elsewhere and `mv`, so smsd never reads a half-written file) |
-| Did it go? | the file moves to `sent/` (or `failed/`); `logread -e smsd` shows `SMS sent, Message_id: …` |
+| Did it go? | the file moves to `sent/` (or `failed/`); the `SMS sent, Message_id: …` log line needs `loglevel = 5` in `smsd.conf` (it is 4 since 2026-12-22, doc 23 §6) |
 | What's on the SIM right now | `sms_tool -d /dev/ttyUSB0 at 'AT+CPMS="SM";+CMGL=4'` (`+CPMS: n,30,…` = n stored of 30; needs `apk add sms-tool`) |
 | Watch live | `logread -e smsd -f` |
 
@@ -143,6 +143,10 @@ said `ttyUSB3` and `ttyUSB0`; see doc 17.)*
 
 ### 2.5 Things that can still bite
 
+- *Update 2026-12-22:* the ModemManager **service** is now stopped and disabled,
+  so the next point applies only if someone turns it on again. SMS also repairs
+  itself after a modem restart (doc 23), and `loglevel` in `smsd.conf` is 4,
+  not 5: while unregistered, smsd wrote two lines a second into the saved log.
 - **ModemManager** is installed and lists `ttyUSB0` as its primary port. It's
   idle now (state `disabled`, holds no port). If anything enables the modem
   in ModemManager (`mmcli -m 0 -e`, a LuCI page), both programs would talk on
@@ -347,7 +351,7 @@ creates the two folders itself. `/etc/smsd.conf` is now listed in
   `asterisk -rx 'logger rotate'` would cap it.
 - `Master.csv` and `incoming/` grow forever (a few hundred bytes per call or
   SMS).
-- ModemManager vs smsd (§2.5): fine while ModemManager stays disabled.
+- ~~ModemManager vs smsd (§2.5)~~ **Done 2026-12-22**: the service is off (doc 23).
 - ~~**smsd and wwan share `ttyUSB4`**~~ **Done 2026-11-18** (doc 17): wwan
   is on `ttyUSB3`, smsd is on `ttyUSB4` with registration reports off, and
   a re-dial while smsd runs was tested, and an SMS was received after the

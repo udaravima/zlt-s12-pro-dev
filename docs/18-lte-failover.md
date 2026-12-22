@@ -135,7 +135,9 @@ has **no APN**: the dial sends `AT+CGDCONT=1,"IP"`, so Dialog's network
 picks the default for the SIM's plan, and that worked after the re-dial.
 Left unset on purpose. Dialog's own APN page lists `dialogbb` for postpaid
 and `ppwap` for prepaid, and setting the wrong one for the plan could
-break data. (The `mobitel` APN in doc 08 belonged to the earlier Mobitel
+break data. *Update 2026-12-22:* the network accepts `dialogbb` on this SIM too, with
+no proven speed difference. The owner chose it, so `network.wwan.apn` is now
+`dialogbb`; setting it takes more than the dial (doc 23 §7). (The `mobitel` APN in doc 08 belonged to the earlier Mobitel
 SIM.)
 
 **Fix, applied 19:26** (backup `/root/backups/lte-failover-20261208-192605-11435/`):
@@ -146,9 +148,14 @@ says it's up.
   8.8.8.8 (3 pings, 10 s timeout). It uses the port, not the default
   route, because while the fibre is up the default route is the fibre.
 - **When it re-dials.** It counts misses in a row in
-  `/tmp/lte-standby.misses`. It re-dials at the 2nd miss (10 min, since
+  `/var/run/lte-standby.misses` (in `/tmp` until 2026-12-22). It re-dials at the 2nd miss (10 min, since
   one miss can be a slow LTE moment), then once an hour while LTE stays
   dead (for example no credit or no signal), and logs every miss.
+- **When re-dialling isn't enough** (since 2026-12-22). After 12 misses in a row
+  (1 hour) it hands over to `modem-restart`, which restarts the modem if its
+  limits allow (doc 23 §4). Every kind of failure counts, also a missing
+  `wwan_4` or a dial stuck connecting. The flag `/var/run/lte-standby.dead`
+  tells the owner's alerts (not published) that LTE is up but carries no data.
 - **A busy LTE counts as alive.** If LTE received 50 or more packets since
   the last run, the watchdog doesn't ping. While LTE carries the house,
   replies can take over 10 s (see the re-run below), so a ping would miss,
@@ -223,6 +230,9 @@ and `ril.ini` `workmode = 6,254` all say auto.
 forced through oFono on the modem (`dbus-send ... RadioSettings.SetProperty
 TechnologyPreference`), then set back to auto:
 
+*No longer true since 2026-12-20: Dialog LTE now accepts this SIM. See the update
+at the end of this section.*
+
 | Forced to | Result (19:54–19:59) |
 |---|---|
 | `LTE only` | The only network found was 41311. It rejected the SIM: `+SPERROR: 1,11,"41311"` (cause 11, PLMN not allowed), `+CEREG: 0,8` (emergency bearer only), `+CSQ: 5–6`, about −103 dBm. As in doc 07, which saw this with the Mobitel SIM |
@@ -251,7 +261,7 @@ start `cat /dev/ttyUSBn` in the background, `printf 'AT...\r' >
 /dev/ttyUSBn`, then kill the cat. **Always kill the cat.** BusyBox has no
 `pkill` here, and a reader left on `ttyUSB3` steals the dial's replies.
 
-**The speed cap.** `apply` now creates `sqm.lte`, a cake queue on `usb0`:
+**The speed cap** (*raised 2026-12-20 to 20000 / 10000, see the update below*). `apply` now creates `sqm.lte`, a cake queue on `usb0`:
 80 down / 48 up kbit/s (about 85% of the best run), with `nat
 dual-srchost` / `nat dual-dsthost ingress`. Like the guest caps, it's
 written only when the section is created. **It helps only partly.**
@@ -268,6 +278,15 @@ that 41311 accepts, or better 3G/4G reception (an external antenna or
 another spot). Until then the backup is 2G: it keeps messaging and email
 alive, not video or big downloads. Voice is plain 2G circuit-switched
 (no VoLTE: `+CIREG: 2,0`), which is the simplest case for calls.
+
+**Update 2026-12-20: the backup is LTE now.** After a radio reset the modem
+registered on Dialog LTE, on band 3, with the same SIM and antenna. So the paragraph above was
+wrong: it needed neither. Measured 0.9–2.2 Mbit/s down on Sunday afternoon and
+evening, and 3–8 on Tuesday morning, against 0.02–0.1 on 2G. The old 80 kbit/s cap would
+have thrown nearly all of that away, so `sqm.lte` is now 20000 down / 10000 up,
+which leaves the radio as the only limit. The price: when the radio is the
+bottleneck, the cap no longer keeps the queue short. SMS needed one more
+setting on the modem (`AT+CEMODE=2`). Details and the measurements: doc 23 §7.
 
 ## 3. The test
 
@@ -332,6 +351,10 @@ Tested 2026-12-13:
 - a copy pointed at a missing interface logged check 1, then at check 2
   logged the re-dial (with `ifup` replaced by `echo`).
 
+*Update 2026-12-22:* on LTE a 96 s call left the data session alone (doc 23
+§8). A **sent text** did cut it once, in the same way as above: `wwan_4` gone, `wwan`
+still "up" (doc 23 §9).
+
 *Not tested yet:* the watchdog catching a real post-call drop on its own.
 Every call on the SIM can cause one, so the planned mobile-trunk design also re-dials right after each call.
 
@@ -349,6 +372,8 @@ Every call on the SIM can cause one, so the planned mobile-trunk design also re-
 - **LTE is slow here.** Round trips of 130 ms to 9 s under even a 1-ping/s
   load point to a weak signal (the debrief's antenna/SIM item). Messaging,
   email and light browsing work; calls and video won't be good.
+  *Update 2026-12-22:* that was 2G. On real LTE it's about 1 Mbit/s on a busy
+  evening and 3–8 in the morning (doc 23 §7).
 - **Inbound connections don't work over LTE.** The LTE address is behind
   carrier NAT, so anything reached from outside (for example the
   call agent's web front-end) is unreachable until the fibre is back.
