@@ -7,8 +7,8 @@
 #   status        routes, costs, the hook, and which link carries traffic now
 #                 (read-only; the default)
 #   apply         give LTE a standby default route, install the failback
-#                 hook, the noise-proof modem identify script and the
-#                 standby watchdog; backs up first
+#                 hook, the noise-proof modem identify script, the standby
+#                 watchdog and its quick re-dial hook; backs up first
 #   test [SECS]   simulate a fibre cut for SECS seconds (default 60), watch
 #                 the switch both ways, and report. The cut removes itself
 #                 after SECS even if this session dies.
@@ -49,6 +49,13 @@
 #   misses in a row (10 min) re-dial; while it stays dead, once an hour
 #   after that. status runs the same ping.
 #
+# - Quick re-dial (2026-12-22): a text sent from the SIM makes Dialog push a
+#   balance pop-up; the modem drops to 2G for it and the data session ends about
+#   10-15 s after the text (seen after 2 of 6 texts). netifd takes wwan_4 down but
+#   keeps wwan "up", so the watchdog needed 5-10 min. The hook
+#   /etc/hotplug.d/iface/26-lte-redial now runs "lte-standby drop" at that
+#   moment: one re-dial 20 s later. If it fails, the 5-min checks take over.
+#
 # What it doesn't catch: the fibre and PPPoE staying up while the ISP
 # beyond them is broken. That needs ping-based health checks (mwan3, which
 # is installed but off; doc 18).
@@ -62,6 +69,7 @@ FIBRE=slt_internet_wan LTE=wwan LTE_METRIC=20
 # afterwards.
 LTE_DOWN=20000 LTE_UP=10000
 HOOK=/etc/hotplug.d/iface/25-lte-failback
+REDIAL=/etc/hotplug.d/iface/26-lte-redial
 TEST_TABLE=lte_failover_test
 GCOM=/etc/gcom/getcardinfo.gcom
 WATCH=/usr/sbin/lte-standby
@@ -90,7 +98,7 @@ status() {
 	dr=$(uci -q get network.$LTE.defaultroute)
 	say "fibre ($FIBRE): $(up $FIBRE && echo up || echo DOWN), cost ${fm:-0}"
 	say "LTE ($LTE, address on ${LTE}_4): $(up ${LTE}_4 && echo up || echo DOWN), cost ${lm:-0}, defaultroute ${dr:-1 (default)}"
-	[ -n "$(find "${MOBILE_CALL_FLAG:-/tmp/mobile-call}" -mmin -120 2>/dev/null)" ] && say "LTE watchdog paused: mobile call in progress"
+	[ -n "$(find "${MOBILE_CALL_FLAG:-/tmp/mobile-call}" -type f -user "$(id -u)" -mmin -120 2>/dev/null)" ] && say "LTE watchdog paused: mobile call in progress"
 	say "default routes (device cost):"
 	defaults | sed 's/^/  /'
 	d=$(now_dev)
@@ -121,7 +129,9 @@ status() {
 		elif ! grep -q 'no IPv4 side' "$WATCH"; then warn "standby watchdog misses a vanished ${LTE}_4 (LTE 'up' with no IPv4 side, as after a call on the SIM; apply fixes this)"
 		else say "standby watchdog: installed (every 5 min, with a data check)"; fi
 	else warn "standby watchdog missing: a failed LTE dial is never retried (apply fixes this)"; fi
-	for f in "$HOOK" "$GCOM" "$WATCH" /etc/crontabs/root; do
+	if [ -x "$REDIAL" ] && grep -q '"$1" = drop' "$WATCH" 2>/dev/null; then say "quick re-dial hook: installed (20 s after the data session drops)"
+	else warn "quick re-dial hook missing or the watchdog is too old for it: a sent text can leave LTE dead for 5-10 min (apply fixes this)"; fi
+	for f in "$HOOK" "$REDIAL" "$GCOM" "$WATCH" /etc/crontabs/root; do
 		grep -qx "$f" /etc/sysupgrade.conf 2>/dev/null || warn "$f isn't in /etc/sysupgrade.conf, so a backup won't keep it"
 	done
 	/etc/init.d/mwan3 enabled 2>/dev/null && warn "mwan3 is enabled: its policies would override this route-cost failover"
@@ -183,6 +193,20 @@ EOF
 	chmod 755 "$HOOK.new" && mv "$HOOK.new" "$HOOK"
 }
 
+write_redial_hook() {
+	cat > "$REDIAL.new" <<'EOF'
+#!/bin/sh
+# Installed by scripts/router_lte_failover.sh (doc 18): the modem dropped LTE's
+# data session (a sent text does this), so netifd took wwan_4 down while wwan
+# still says "up". Hand over to the watchdog's quick path, in the background:
+# hotplug runs its scripts one after another and must not wait for this.
+[ "$INTERFACE" = wwan_4 ] && [ "$ACTION" = ifdown ] || exit 0
+( "${LS_BIN:-/usr/sbin/lte-standby}" drop </dev/null >/dev/null 2>&1 & )
+exit 0
+EOF
+	chmod 755 "$REDIAL.new" && mv "$REDIAL.new" "$REDIAL"
+}
+
 write_gcom() {
 	cat > "$GCOM.new" <<'EOF'
 opengt
@@ -231,6 +255,10 @@ write_watch() {
 # after modemrecovery.main.lte_dead_checks checks (default 12 = 1 h) this
 # hands over to modem-restart instead of dialling again. To keep LTE down on
 # purpose: uci set network.wwan.auto=0 (or disabled=1) && uci commit network.
+#
+# "lte-standby drop" is the quick path, run by /etc/hotplug.d/iface/26-lte-redial
+# the moment netifd takes wwan_4 down: one re-dial 20 s later instead of at the
+# 2nd check (5-10 min). Same guards; it never touches the miss counter.
 I=wwan
 # Run state lives in /var/run (root-only), not /tmp: a planted symlink in a
 # world-writable dir could make this root script clobber a file. LS_LOCK must
@@ -243,11 +271,27 @@ I=wwan
 S=${LS_MISSES:-/var/run/lte-standby.misses}
 LS_MR=${LS_MR:-/usr/sbin/modem-restart}
 LS_LOCK=${LS_LOCK:-/var/run/modem-restart.lock}
+# seconds since the last quick re-dial; 9999 if never (or dated in the future)
+redial_age() {
+	[ -e $S.redial ] || { echo 9999; return; }
+	a=$(( $(date +%s) - $(date -r $S.redial +%s) ))
+	[ $a -ge 0 ] && echo $a || echo 9999
+}
+# A call on the mobile line (trunk/, doc 22). A flag older than 2 h is stale. It
+# must be a plain file of our own (root's): anyone can write to /tmp, and a
+# planted flag would switch this watchdog off.
+in_call() { [ -n "$(find "${MOBILE_CALL_FLAG:-/tmp/mobile-call}" -type f -user "$(id -u)" -mmin -120 2>/dev/null)" ]; }
+if [ "$1" = drop ]; then
+	# 20 s for the modem to finish what dropped the session; after a recent
+	# re-dial, long enough to keep them a minute apart (texts come in bursts)
+	w=20 a=$(redial_age)
+	[ $((60 - a)) -le $w ] || w=$((60 - a))
+	sleep $w
+	while in_call; do sleep 10; done
+fi
 [ "$(uci -q get network.$I.disabled)" = 1 ] && exit 0
 [ "$(uci -q get network.$I.auto)" = 0 ] && exit 0
-# A call on the mobile line (trunk/, doc 22) pauses this check: a re-dial
-# would cut the call. A flag older than 2 h is stale and ignored.
-[ -n "$(find "${MOBILE_CALL_FLAG:-/tmp/mobile-call}" -mmin -120 2>/dev/null)" ] && exit 0
+in_call && exit 0	# a re-dial would cut the call
 [ -e "$(uci -q get network.$I.device)" ] || exit 0	# modem not attached
 # A modem restart in progress (its lock under 10 min old) owns the modem: stay
 # out of its way, a re-dial or a count now would only confuse it.
@@ -264,6 +308,16 @@ redial() {
 	esac
 	ifup $I		# ifup = down + up
 }
+if [ "$1" = drop ]; then
+	# Only the case netifd can't see: wwan "up", its IPv4 side gone. Anything
+	# else is a dial in progress, an ifdown on purpose, or already cured.
+	case "$st" in *'"pending": true'*) exit 0 ;; *'"up": true'*) ;; *) exit 0 ;; esac
+	case "$(ifstatus ${I}_4 2>/dev/null)" in *'"up": true'*) exit 0 ;; esac
+	[ "$(redial_age)" -ge 20 ] || exit 0	# another run was faster
+	: > $S.redial
+	redial "the modem dropped LTE's data session (a sent text does this)"
+	exit 0
+fi
 # Count one failed check. Returns 0 (after handing over to modem-restart and
 # zeroing the counter) once the limit is reached and modem-restart is
 # installed; 1 otherwise, and the caller then does its usual re-dial. Without
@@ -337,7 +391,7 @@ apply() {
 	[ "$LTE_METRIC" -gt "$fm" ] || die "LTE's cost $LTE_METRIC must be above the fibre's $fm"
 	b=/root/backups/lte-failover-$(date +%Y%m%d-%H%M%S)-$$
 	mkdir -p "$b" && cp -p /etc/config/network /etc/sysupgrade.conf "$b/" || die "backup to $b failed"
-	for f in "$HOOK" "$GCOM" "$WATCH" /etc/crontabs/root; do [ -e "$f" ] && cp -p "$f" "$b/"; done
+	for f in "$HOOK" "$REDIAL" "$GCOM" "$WATCH" /etc/crontabs/root; do [ -e "$f" ] && cp -p "$f" "$b/"; done
 	say "backup: $b"
 
 	write_hook
@@ -345,14 +399,16 @@ apply() {
 	write_gcom
 	say "modem identify script: $GCOM replaced (skips leftover +CRING/+CREG lines)"
 	write_watch
+	write_redial_hook
+	say "quick re-dial hook: $REDIAL installed"
 	# the miss counter used to live in /tmp; a leftover there would be read by nothing now
 	rm -f /tmp/lte-standby.misses /tmp/lte-standby.misses.rx
 	grep -qF "$CRON" /etc/crontabs/root 2>/dev/null || { echo "$CRON" >> /etc/crontabs/root; /etc/init.d/cron restart; }
 	say "standby watchdog: $WATCH, run by cron every 5 min"
-	for f in "$HOOK" "$GCOM" "$WATCH" /etc/crontabs/root; do
+	for f in "$HOOK" "$REDIAL" "$GCOM" "$WATCH" /etc/crontabs/root; do
 		grep -qx "$f" /etc/sysupgrade.conf || echo "$f" >> /etc/sysupgrade.conf
 	done
-	say "all four kept by backups (/etc/sysupgrade.conf)"
+	say "all five kept by backups (/etc/sysupgrade.conf)"
 	[ -e /etc/config/sqm ] && cp -p /etc/config/sqm "$b/"
 	write_lte_sqm
 

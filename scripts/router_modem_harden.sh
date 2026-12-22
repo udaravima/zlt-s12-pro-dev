@@ -31,6 +31,9 @@
 #   Replies, ICMP, UDP (the router's DHCP lease) and all forwarded traffic
 #   (the router's LTE data) are untouched. adb rides USB, and `adb forward`
 #   lands on the modem's loopback, so both keep working.
+# - the router's helper repeats harden.sh until the modem has been up for 90 s:
+#   adb answers before the modem has started sshd and engpc, so a single run
+#   stops neither (found 2026-12-22, after it had logged success for 9 days).
 # - modem: harden.sh also stops engpc on every run. It serves only
 #   ttyUSB1/ttyUSB2 (diagnostics, log stream), which nobody uses.
 #   TRAP: don't turn engpc off with its boot switch (/mnt/data/engpc.ini).
@@ -92,7 +95,13 @@ write_files() {
 # over adb each time the modem starts (/ is read-only, so nothing here sticks).
 # Drop new TCP connections on every interface but loopback, IPv4 and IPv6,
 # except DNS from the router side (the modem answers DNS on its USB address).
-for T in iptables ip6tables; do
+# -w: wait for the firewall lock. Without it a command fails when the modem's own
+# boot is changing the rules at the same moment.
+for T in "iptables -w" "ip6tables -w"; do
+	# In place and first in line: leave it. This runs every 5 s while the modem
+	# boots, and rebuilding it would open a gap each time.
+	$T -S INPUT 2>/dev/null | sed -n 2p | grep -q -- '-j MODEM_GUARD' &&
+		$T -S MODEM_GUARD 2>/dev/null | grep -q -- 'SYN -j DROP' && continue
 	$T -N MODEM_GUARD 2>/dev/null
 	$T -F MODEM_GUARD
 	$T -A MODEM_GUARD -i lo -j RETURN
@@ -101,27 +110,56 @@ for T in iptables ip6tables; do
 	$T -D INPUT -j MODEM_GUARD 2>/dev/null
 	$T -I INPUT 1 -j MODEM_GUARD
 done
-pidof sshd >/dev/null && killall sshd
-pidof engpc >/dev/null && killall engpc
-iptables -C INPUT -j MODEM_GUARD 2>/dev/null && ip6tables -C INPUT -j MODEM_GUARD 2>/dev/null && echo "harden: ok"
+s=
+for P in sshd engpc; do
+	pidof $P >/dev/null && { killall $P; s=1; echo "stopped: $P"; }
+done
+[ -z "$s" ] || sleep 1
+for P in sshd engpc; do pidof $P >/dev/null && echo "running: $P"; done
+iptables -w -C INPUT -j MODEM_GUARD 2>/dev/null && ip6tables -w -C INPUT -j MODEM_GUARD 2>/dev/null && echo "harden: ok"
 EOF
 	cat > $t/helper <<'EOF'
 #!/bin/sh
 # Installed by scripts/router_modem_harden.sh, run by
 # /etc/hotplug.d/usb/40-modem-harden when the modem appears on USB.
 # Re-applies the modem's guard (lost whenever the modem restarts).
-mkdir /tmp/modem-harden.lock 2>/dev/null || exit 0
-trap 'rmdir /tmp/modem-harden.lock' EXIT
-i=0
-until adb devices 2>/dev/null | grep -q 'device$'; do
-	i=$((i + 1)); [ $i -ge 40 ] && { logger -t modem-harden "modem not on adb after 120 s: NOT hardened"; exit 1; }
-	sleep 3
+#
+# The guard goes in at the first adb answer, about 11 s after the modem starts.
+# But the modem starts sshd at 16 s and engpc at 19 s (measured 2026-12-22), so
+# one run stops neither. This repeats until the modem has been up for 90 s and
+# a pass finds nothing left to stop; only then does it log success. If the modem
+# restarts meanwhile, its uptime starts over and so does the wait.
+L=${MH_LOCK:-/var/run/modem-harden.lock}	# root-only directory
+if ! mkdir "$L" 2>/dev/null; then
+	# a run takes 5 min at most; an older lock means its owner died or hangs
+	[ $(( $(date +%s) - $(date -r "$L" +%s) )) -gt 600 ] || exit 0
+	rm -rf "$L"; mkdir "$L" 2>/dev/null || exit 0
+fi
+trap 'rmdir "$L"' EXIT
+n=0 guard='' left='' r='' seen=''
+while [ $n -lt 60 ]; do
+	n=$((n + 1))
+	if adb devices 2>/dev/null | grep -q 'device$'; then
+		seen=1
+		r=$(adb shell sh /mnt/userdata/hardening/harden.sh 2>&1 | tr -d '\r')
+		case "$r" in *"harden: ok"*)
+			[ -n "$guard" ] || logger -t modem-harden "guard in place: new TCP dropped except loopback; watching for sshd and engpc"
+			guard=1
+			left=$(echo "$r" | sed -n 's/^running: //p' | tr '\n' ' ')
+			up=$(adb shell cat /proc/uptime 2>/dev/null | sed -n '1s/[^0-9].*//p')
+			case "$r" in *stopped:*|*running:*) ;; *)
+				[ "${up:-0}" -ge 90 ] && {
+					logger -t modem-harden "modem hardened: new TCP dropped except loopback, sshd and engpc stopped (checked ${up} s after the modem started)"
+					exit 0; } ;;
+			esac ;;
+		esac
+	fi
+	sleep 5
 done
-r=$(adb shell sh /mnt/userdata/hardening/harden.sh 2>&1 | tr -d '\r')
-case "$r" in
-*"harden: ok"*) logger -t modem-harden "modem hardened: new TCP dropped except loopback, sshd and engpc stopped" ;;
-*) logger -t modem-harden "modem hardening FAILED: $r"; exit 1 ;;
-esac
+if [ -z "$seen" ]; then logger -t modem-harden "modem not on adb after 5 min: NOT hardened"
+elif [ -z "$guard" ]; then logger -t modem-harden "modem hardening FAILED: $r"
+else logger -t modem-harden "guard in place, but STILL RUNNING on the modem: ${left:-unknown (no clean check in 5 min)}"; fi
+exit 1
 EOF
 	cat > $t/hook <<'EOF'
 # Installed by scripts/router_modem_harden.sh: re-harden the LTE

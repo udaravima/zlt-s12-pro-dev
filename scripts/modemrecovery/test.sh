@@ -185,6 +185,8 @@ sh "$T/bin/mr" bogus >/dev/null 2>&1; check cli_unknown_subcommand "$?" 2
 echo "== call, fibre, lock, cfg"
 world; : > "$MR_CALLFLAG";            truth call_active_now yes call_active
 world; : > "$MR_CALLFLAG"; age_of "$MR_CALLFLAG" 10800; truth call_active_3h no call_active
+# /tmp is world-writable: only a plain file of our own (root's on the router) counts
+world; : > "$T/w/fresh"; ln -s "$T/w/fresh" "$MR_CALLFLAG"; truth call_active_symlink no call_active
 world;                                truth call_active_none no call_active
 world; echo '    "up": true,' > "$T/ifstatus_out"; truth fibre_up_yes yes fibre_up
 world; echo '    "up": false,' > "$T/ifstatus_out"; truth fibre_up_no no fibre_up

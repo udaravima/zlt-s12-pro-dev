@@ -10,8 +10,8 @@
 #   selftest  run the hermetic test suite here, then read-only live checks
 #   rollback  remove the code, hook and cron line; keeps the settings and the log
 #
-#   /usr/bin/scp -O -r scripts/modemrecovery root@<router>:/tmp/
-#   /usr/bin/ssh root@<router> 'sh /tmp/modemrecovery/install.sh apply'
+#   /usr/bin/scp -O -r scripts/modemrecovery root@<router>:/root/
+#   /usr/bin/ssh root@<router> 'sh /root/modemrecovery/install.sh apply'
 #
 # The whole fix needs three installers; status and selftest check the other two:
 #   the house-notify installer (not published)   house-notify's SMS watch

@@ -352,11 +352,34 @@ Tested 2026-12-13:
   logged the re-dial (with `ifup` replaced by `echo`).
 
 *Update 2026-12-22:* on LTE a 96 s call left the data session alone (doc 23
-§8). A **sent text** did cut it once, in the same way as above: `wwan_4` gone, `wwan`
-still "up" (doc 23 §9).
+§8). A **sent text** can cut it, in the same way as above: `wwan_4` gone, `wwan`
+still "up". That one now heals in about half a minute (§2f).
 
 *Not tested yet:* the watchdog catching a real post-call drop on its own.
 Every call on the SIM can cause one, so the planned mobile-trunk design also re-dials right after each call.
+
+## 2f. Update 2026-12-22: re-dial at the drop, not at the next check
+
+A sent text sometimes ends the LTE data session (2 of 6 on 2026-12-22, doc 23 §9). The watchdog looks every 5 minutes and
+re-dials at its second miss, so the backup was dead for 5 to 10 minutes. But netifd runs the
+router's hotplug scripts within a second of the drop, and a re-dial takes 12-13 s.
+
+- `/etc/hotplug.d/iface/26-lte-redial` runs `lte-standby drop` in the background when `wwan_4`
+  goes down.
+- That waits 20 s, then re-dials once, only if `wwan` still says "up" and `wwan_4` is still gone.
+  An `ifdown wwan` by hand, a dial in progress or a link that came back by itself are left alone.
+- It keeps the watchdog's other rules: not while `auto=0` or `disabled=1`, not during a modem
+  restart, not without the modem. During a call on the mobile line it waits for the end.
+- Two quick re-dials are at least a minute apart (`/var/run/lte-standby.misses.redial`).
+- It never touches the miss counter. If its one try fails, the 5-minute checks take over.
+
+Tested: `scripts/tests/lte-standby.test.sh` (54 checks), and on the router with a faked drop
+(`ifdown wwan_4`): hook at +21 s, link back at +33 s with data, counter untouched. *Not seen yet:* a
+real drop healed this way. The open question is whether the modem is back from 2G after 20 s.
+Look for `the modem dropped LTE's data session` in the log.
+
+The call flag `/tmp/mobile-call` now counts only if it is a plain file owned by root, here and in
+`modem-restart`: any program can write to `/tmp`, and a planted flag would switch both off.
 
 ## 4. What this doesn't cover
 

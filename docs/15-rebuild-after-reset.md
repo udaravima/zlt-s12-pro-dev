@@ -210,10 +210,10 @@ then switches back (doc 18).
 Added 2026-12-22 (doc 23). Do it right after 6b. Needs `adb` (step 4).
 
 ```sh
-/usr/bin/scp -O -r scripts/modemrecovery $R:/tmp/
-/usr/bin/ssh $R 'sh /tmp/modemrecovery/install.sh status'     # with the backup restored, expect "OK"
-/usr/bin/ssh $R 'sh /tmp/modemrecovery/install.sh apply'      # if it reports problems
-/usr/bin/ssh $R 'sh /tmp/modemrecovery/install.sh selftest'   # restarts nothing; takes minutes
+/usr/bin/scp -O -r scripts/modemrecovery $R:/root/
+/usr/bin/ssh $R 'sh /root/modemrecovery/install.sh status'     # with the backup restored, expect "OK"
+/usr/bin/ssh $R 'sh /root/modemrecovery/install.sh apply'      # if it reports problems
+/usr/bin/ssh $R 'sh /root/modemrecovery/install.sh selftest'   # restarts nothing; takes minutes
 ```
 
 `apply` also turns ModemManager off. Two log settings aren't in any script, so

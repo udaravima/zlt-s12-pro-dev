@@ -86,7 +86,9 @@ smsd_state() {
 	echo ok
 }
 
-call_active() { [ -f "$MR_CALLFLAG" ] && [ "$(file_age "$MR_CALLFLAG")" -lt 7200 ]; }
+# must be a plain file of our own (root's): /tmp is world-writable, and a planted flag
+# would hold back every automatic restart
+call_active() { [ -f "$MR_CALLFLAG" ] && [ ! -L "$MR_CALLFLAG" ] && [ -O "$MR_CALLFLAG" ] && [ "$(file_age "$MR_CALLFLAG")" -lt 7200 ]; }
 
 fibre_up() {
 	ifstatus "$(uci -q get housemsg.watch.fibre_iface 2>/dev/null || echo slt_internet_wan)" 2>/dev/null | grep -q '"up": true'

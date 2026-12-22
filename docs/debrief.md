@@ -272,8 +272,9 @@ smsd and cron logging (doc 23 §6). On the modem: the guard (doc 02) and
    and smsd on `ttyUSB4` with registration reports off. SMS receive
    re-tested after the move. ~~Still open: a reboot~~: rebooted since
    (last on 2026-12-18), and the port map held.
-1b. **A sent text can cut the LTE session** for up to 10 minutes (seen once,
-   2026-12-22, doc 23 §9). It matters only while the fibre is down.
+1b. **A sent text can cut the LTE session** (2 of 6 texts on 2026-12-22). A
+   hook now re-dials 20 s later instead of after 5-10 minutes (doc 18 §2f).
+   Healed a faked drop in 33 s; not seen on a real one yet.
 2. ~~**4G direction**~~: settled. Dialog SIM on Dialog LTE since 2026-12-20
    (doc 23 §7). What limits the speed is interference between Dialog's own
    towers and the busy hours, so another place in the house or a directional

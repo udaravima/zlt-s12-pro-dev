@@ -142,6 +142,21 @@ Still open:
 - ~~a real modem restart (power cut) re-applying the guard is not yet tested~~.
   Seen on 2026-12-22: the modem was restarted at least eight times, and the
   guard ran by itself each time. Its firewall rules were in place after the last one.
+- **Until 2026-12-22 sshd and engpc came back after every modem restart**, although
+  the log said they were stopped. adb answers and `harden.sh` ran 12 s after the
+  modem started, but the modem starts sshd at 16 s and engpc at 19 s: there was
+  nothing to stop yet. The guard still dropped every new TCP connection from
+  outside. Now `/usr/sbin/modem-harden` repeats `harden.sh` every 5 s until the
+  modem has been up for 90 s and a pass finds nothing left to stop. Only then does
+  it log `modem hardened`; if one survives it logs `STILL RUNNING` with its name.
+  **Seen at a real modem restart** (2026-12-22, 19:01): guard in at 14 s, engpc up
+  at 17 s and gone by 22 s, success logged at 91 s, both still stopped after that.
+- The same evening `harden.sh` learned to leave a correct guard alone and to wait
+  for the firewall lock (`iptables -w`). Repeating the old version took the rule
+  out and back in on every pass, and a command that lost the lock just failed.
+  25 passes in a row on the modem: the rule never missing, no errors. (This last
+  version has not been through a modem restart yet.)
+- Tests: `scripts/tests/modem-harden.test.sh`.
 
 The SSH path in doc 03 (`adb forward tcp:2222 tcp:22`) needs sshd: start it
 for a session with `adb shell /etc/init.d/sshd start`, and stop it again

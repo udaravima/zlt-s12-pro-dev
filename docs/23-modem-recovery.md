@@ -118,16 +118,17 @@ To stop automatic restarts, use `auto=0`. A typo in `daily_cap` means 3, not 0.
 Two installers, in this order.
 
 ```sh
-/usr/bin/scp -O -r scripts/modemrecovery root@<router>:/tmp/
+/usr/bin/scp -O -r scripts/modemrecovery root@<router>:/root/
 /usr/bin/ssh root@<router> 'sh -s -- apply' < scripts/router_lte_failover.sh
-/usr/bin/ssh root@<router> 'sh /tmp/modemrecovery/install.sh apply'
-/usr/bin/ssh root@<router> 'sh /tmp/modemrecovery/install.sh selftest'   # takes minutes on the router
+/usr/bin/ssh root@<router> 'sh /root/modemrecovery/install.sh apply'
+/usr/bin/ssh root@<router> 'sh /root/modemrecovery/install.sh selftest'   # takes minutes on the router
 ```
+
+Copy to `/root`, not `/tmp`: any program on the router may write to `/tmp`, and these scripts run as root.
 
 - The self-test runs the whole test suite on the router. It swaps every dangerous command
   (`adb`, `reboot`, `ifup`, the mailer) for a decoy, and fails if anything reaches one.
-- Roll back with `sh /tmp/modemrecovery/install.sh rollback`. `/tmp` is empty after a router
-  reboot, so copy the folder over again first. It turns ModemManager back on if it was on.
+- Roll back with `sh /root/modemrecovery/install.sh rollback`. It turns ModemManager back on if it was on.
 - The watchdog has no rollback of its own for this change. Re-apply an older version of
   `scripts/router_lte_failover.sh`, or use its backup in `/root/backups/lte-failover-*`.
 
@@ -297,13 +298,14 @@ The queue cap `sqm.lte` is 20000 down / 10000 up kbit/s, so the radio is the onl
 ## 9. Known limits
 
 - **Sending a text can cut the LTE data session.** After each text Dialog pushes a "SMS charge /
-  balance" pop-up (USSD). On 2026-12-22 the modem dropped to 2G to receive it (`+SCSFB: 1`), the network ended the
-  data session, and `wwan_4` disappeared 9 s after the text. The watchdog re-dials at its second
-  failed check, so the backup can be down for up to 10 minutes. It matters only while the fibre is
-  down. Seen once; whether every text does it isn't known. **Not fixed yet.** The idea: re-dial about
-  20 seconds after `wwan_4` disappears, once, and leave the rest to the watchdog. The log says that
-  can work: the router ran its hotplug scripts 1 second after the drop, and the watchdog's re-dial
-  at 13:00:00 had the link back up 12 seconds later.
+  balance" pop-up (USSD), and the modem drops to 2G to receive it (`+SCSFB: 1`). On 2026-12-22 that
+  ended the data session after 2 of 6 texts, 9 and 14 s after sending. The other four brought the
+  same pop-up and the session survived. Why it differs isn't known; the age of the session isn't
+  it (4 minutes and 5 hours dropped; 2 s, 8 s, 6 and 9 minutes survived). Left alone, the link stayed
+  dead until the watchdog's second check, 5 to 10 minutes. Since 2026-12-22 a hook re-dials 20 s
+  after the drop (doc 18 §2f). Measured with a faked drop: 33 s from drop to data. **Not yet seen
+  after a real one**: none of the four texts sent after it was installed dropped the link. It
+  matters only while the fibre is down.
 - A full disk makes the restart log fail. Then only the 30-minute gap limits automatic restarts.
 - If the routine is killed partway, smsd stays stopped until the check starts it, 2–3 minutes.
 - A modem restart that nobody asked for sends at most one mail per 6 hours.
