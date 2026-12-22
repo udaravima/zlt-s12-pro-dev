@@ -131,28 +131,35 @@ EOF
 # restarts meanwhile, its uptime starts over and so does the wait.
 L=${MH_LOCK:-/var/run/modem-harden.lock}	# root-only directory
 if ! mkdir "$L" 2>/dev/null; then
-	# a run takes 5 min at most; an older lock means its owner died or hangs
+	# a run takes 5 min at most per modem start; an older lock means its owner
+	# died or hangs
 	[ $(( $(date +%s) - $(date -r "$L" +%s) )) -gt 600 ] || exit 0
 	rm -rf "$L"; mkdir "$L" 2>/dev/null || exit 0
 fi
 trap 'rmdir "$L"' EXIT
-n=0 guard='' left='' r='' seen=''
+# The modem restarted under us: what we know is about the previous boot. Give the
+# new one its own 5 min. (Its hotplug event found our lock and left it to us.)
+again() { n=0 guard='' left='' seen='' was=0; touch "$L"; }
+n=0 guard='' left='' r='' seen='' was=0
 while [ $n -lt 60 ]; do
 	n=$((n + 1))
 	if adb devices 2>/dev/null | grep -q 'device$'; then
+		up=$(adb shell cat /proc/uptime 2>/dev/null | sed -n '1s/[^0-9].*//p')
+		[ -z "$up" ] || { [ "$up" -ge "$was" ] || again; was=$up; }
 		seen=1
 		r=$(adb shell sh /mnt/userdata/hardening/harden.sh 2>&1 | tr -d '\r')
 		case "$r" in *"harden: ok"*)
 			[ -n "$guard" ] || logger -t modem-harden "guard in place: new TCP dropped except loopback; watching for sshd and engpc"
 			guard=1
 			left=$(echo "$r" | sed -n 's/^running: //p' | tr '\n' ' ')
-			up=$(adb shell cat /proc/uptime 2>/dev/null | sed -n '1s/[^0-9].*//p')
 			case "$r" in *stopped:*|*running:*) ;; *)
 				[ "${up:-0}" -ge 90 ] && {
 					logger -t modem-harden "modem hardened: new TCP dropped except loopback, sshd and engpc stopped (checked ${up} s after the modem started)"
 					exit 0; } ;;
 			esac ;;
+		*) guard='' ;;
 		esac
+	elif [ "$was" -gt 0 ]; then again	# it has just left
 	fi
 	sleep 5
 done

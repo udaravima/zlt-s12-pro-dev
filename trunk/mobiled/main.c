@@ -462,7 +462,7 @@ static void exec_outs(const struct outs *o)
 {
 	for (int i = 0; i < o->n; i++) {
 		const struct out *v = &o->v[i];
-		int fd;
+		int fd, tries;
 		switch (v->kind) {
 		case OUT_AT: at_write(v->text); break;
 		case OUT_EDGE: edge_send(v->text); break;
@@ -473,15 +473,21 @@ static void exec_outs(const struct outs *o)
 			au.stopped = true;
 			break;
 		case OUT_FLAG_SET:
-			/* mtime = now even if an old flag was left behind: lte-standby
-			 * takes a flag older than 2 h for stale (M9) */
-			fd = open(cfg.flag, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644);
-			if (fd < 0) {
-				mlog(LOG_WARNING, "create %s: %m", cfg.flag);
-				break;
+			/* Always a new file. Anyone may write to /tmp, and a file found
+			 * there (left behind, or planted by another program) would keep its
+			 * old time or its owner. lte-standby and modem-restart trust only a
+			 * fresh plain file of root's, so they would miss the call. (M9) */
+			for (tries = 0, fd = -1; fd < 0 && tries < 3; tries++) {
+				if (unlink(cfg.flag) < 0 && errno == EISDIR) {
+					char aside[256];	/* a folder: may not be empty, so move it */
+					snprintf(aside, sizeof aside, "%s.%lld", cfg.flag, (long long)now_ms());
+					if (rename(cfg.flag, aside) == 0)
+						mlog(LOG_WARNING, "moved a folder out of the way: %s", aside);
+				}
+				fd = open(cfg.flag, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
 			}
-			if (futimens(fd, NULL) < 0) mlog(LOG_WARNING, "touch %s: %m", cfg.flag);
-			close(fd);
+			if (fd < 0) mlog(LOG_WARNING, "create %s: %m; LTE watchdog and modem-restart can't see this call", cfg.flag);
+			else close(fd);
 			break;
 		case OUT_FLAG_CLEAR:
 			if (unlink(cfg.flag) < 0 && errno != ENOENT) mlog(LOG_WARNING, "unlink %s: %m", cfg.flag);

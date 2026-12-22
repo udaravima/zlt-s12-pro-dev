@@ -58,4 +58,5 @@ apk=$(ls -t $apks | head -n 1)
 cp "$apk" "$OUT/"
 echo "package $(basename "$apk")"
 echo "install on the router: scp -O $OUT/mobiletrunk-*.apk root@ROUTER:/tmp/ && ssh root@ROUTER 'apk add --allow-untrusted /tmp/mobiletrunk-*.apk'"
-echo "then: trunk-setup apply   (and set the emergency list / enabled in /etc/config/mobiletrunk)"
+echo "then, with no call active: /etc/init.d/mobiled restart; /etc/init.d/trunkd restart   (an upgrade keeps the old programs running)"
+echo "first install only: trunk-setup apply   (and set the emergency list / enabled in /etc/config/mobiletrunk)"

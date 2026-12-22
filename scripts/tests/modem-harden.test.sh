@@ -68,19 +68,21 @@ check fw_guard_goes_back_on_top "$(sed -n 2p "$T/fw/v4.INPUT")" "-A INPUT -j MOD
 
 # --- the helper against a pretend modem whose clock moves with sleep.
 # sshd starts at 16 s, engpc at 19 s, unless SSHD/ENGPC say otherwise.
-world() { rm -rf "$T/w"; mkdir "$T/w"; UP=$1 SSHD=16 ENGPC=19 STUB= BREAK= RESTART=; echo "$UP" > "$T/w/up"; echo 0 > "$T/w/t"; : > "$T/w/log"; }
+world() { rm -rf "$T/w"; mkdir "$T/w"; UP=$1 SSHD=16 ENGPC=19 STUB= BREAK= RESTART= HEAL= GONE= BREAKAT=; echo "$UP" > "$T/w/up"; echo 0 > "$T/w/t"; : > "$T/w/log"; }
 helper() {
 	(
 		MH_LOCK=$T/w/lock
 		logger() { shift 2; echo "$*" >> "$T/w/log"; }
 		sleep() {
 			echo $(( $(cat "$T/w/t") + $1 )) > "$T/w/t"; u=$(( $(cat "$T/w/up") + $1 ))
-			[ -n "$RESTART" ] && [ "$(cat "$T/w/t")" -ge "$RESTART" ] && [ ! -e "$T/w/rs" ] && { : > "$T/w/rs"; u=0; rm -f "$T/w/k."*; }
+			[ -n "$RESTART" ] && [ "$(cat "$T/w/t")" -ge "$RESTART" ] && [ ! -e "$T/w/rs" ] && { : > "$T/w/rs"; u=0; rm -f "$T/w/k."*; [ -z "$HEAL" ] || STUB=; }
 			echo "$u" > "$T/w/up"
 		}
 		svc() { u=$(cat "$T/w/up"); [ "$u" -ge "$2" ] && [ ! -e "$T/w/k.$1" ]; }	# running?
 		adb() {
 			[ "$(cat "$T/w/up")" -ge 11 ] || return 1	# adbd not up yet
+			[ -z "$GONE" ] || [ "$(cat "$T/w/t")" -lt "$GONE" ] || return 1
+			[ -z "$BREAKAT" ] || [ "$(cat "$T/w/t")" -lt "$BREAKAT" ] || BREAK=1
 			case "$*" in
 			devices) printf 'List of devices attached\nX\tdevice\n' ;;
 			*harden.sh*)
@@ -125,6 +127,16 @@ check waits_for_adb "$(last | grep -c 'modem hardened')" 1
 
 world 12; RESTART=40; helper	# the modem restarts again while the helper is at work
 check second_restart_covered "$(stopped)|$(last | grep -c 'modem hardened')" "k.engpc k.sshd |1"
+
+# The same near the end of the helper's 5 minutes (a stubborn engpc kept it going):
+# the new boot needs its own 5 minutes, and nothing learned from the old one counts.
+world 12; STUB=engpc RESTART=285 HEAL=1; helper
+check late_restart_starts_over "$(stopped)|$(last | grep -c 'modem hardened')" "k.engpc k.sshd |1"
+world 12; GONE=40; helper
+check vanished_modem_is_not_guarded "$(last | grep -c 'NOT hardened')" 1
+check vanished_modem_gives_up "$([ "$(cat "$T/w/t")" -le 400 ] && echo yes)" yes
+world 12; BREAKAT=40; helper
+check guard_lost_later_is_failure "$(last | grep -c 'FAILED')" 1
 
 world 12; mkdir "$T/w/lock"; helper
 check fresh_lock_stands_down "$(stopped)|$(cat "$T/w/log")" "|"

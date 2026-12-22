@@ -163,7 +163,8 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
   ```
   Logs `dry run: would dial …` and ends the call without touching the cellular
   network. (`mobiled` verifies `lstat()` regular-file + root ownership on the
-  dry-run flag and opens `/tmp/mobile-call` with `O_NOFOLLOW`.)
+  dry-run flag. It never reuses `/tmp/mobile-call`: it removes what is there and creates
+  its own file, `O_EXCL`; see doc 18 §2f for the reason.)
 - **After `slic-asterisk-setup`:** If `slic-asterisk-setup` is re-run from an
   older `slic-fxs` package without `#tryinclude extensions_mobiletrunk.conf`,
   re-run `trunk-setup apply` to restore the include line.

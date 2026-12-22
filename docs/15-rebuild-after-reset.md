@@ -241,6 +241,10 @@ against the matching OpenWrt SDK), then install and wire it up:
 /usr/bin/ssh $R 'trunk-setup status'    # expect mobiled/trunkd running, edge + ARI connected, modemaudio sha matching
 ```
 
+**Upgrading later:** `apk add` replaces the files but the old programs keep running. With no call
+active, run `/etc/init.d/mobiled restart; /etc/init.d/trunkd restart`, then `trunk-setup status`
+(seen 2026-12-22: `mobiled` had the same process number before and after the upgrade).
+
 `trunk-setup apply` pushes the static ARM `modemaudio` binary to
 `/mnt/userdata/trunk/modemaudio` on the modem, generates
 `/etc/asterisk/extensions_mobiletrunk.conf`, adds its `#tryinclude` to

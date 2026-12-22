@@ -380,6 +380,10 @@ Look for `the modem dropped LTE's data session` in the log.
 
 The call flag `/tmp/mobile-call` now counts only if it is a plain file owned by root, here and in
 `modem-restart`: any program can write to `/tmp`, and a planted flag would switch both off.
+The other half is in `mobiled`: it now removes what it finds there (a folder is moved aside) and
+makes a new file of its own. Before that, a file planted *earlier* would have kept its owner, and a
+real call would have gone unnoticed. (`mobiled` part: installed 2026-12-22 with
+`mobiletrunk` 2026.12.22. Tested on the PC; no real call has gone through it yet.)
 
 ## 4. What this doesn't cover
 

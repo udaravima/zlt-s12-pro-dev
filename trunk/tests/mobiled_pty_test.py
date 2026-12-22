@@ -573,6 +573,31 @@ class MobiledPty(unittest.TestCase):
         self.assertEqual(r.line(), "STATE busy")
         self.assertGreater(os.stat(r.flag).st_mtime, time.time() - 60)
 
+    def test_flag_is_always_our_own_file(self):
+        """A file, link or folder already at the flag's place is replaced, not reused:
+        it could belong to another program, and the readers (lte-standby,
+        modem-restart) count only a plain file owned by root."""
+        r = self.r
+        r.startup()
+        r.greeting()
+        kept = r.flag + ".planted"
+        open(kept, "w").close()
+        def folder(_, path):    # unlink() can't remove this one
+            os.makedirs(os.path.join(path, "inside"))
+        for plant in (os.link, os.symlink, folder):
+            with self.subTest(plant.__name__):
+                plant(kept, r.flag)
+                r.modem("^DSCI: 1,1,4,0,0,%s,161" % NUM)
+                self.assertEqual(r.line(), "STATE busy")
+                self.assertEqual(r.line(), "RING " + NUM)
+                self.assertFalse(os.path.islink(r.flag))
+                self.assertTrue(os.path.isfile(r.flag))
+                self.assertFalse(os.path.samefile(r.flag, kept))
+                r.modem("^DSCI: 1,1,6,0,0,%s,161,,16" % NUM)
+                self.assertEqual(r.line(), "END 16")
+                self.assertEqual(r.line(), "STATE idle")
+                self.assertFalse(os.path.lexists(r.flag))
+
     def test_idle_no_wakeups(self):
         r = self.r
         r.startup()

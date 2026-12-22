@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=mobiletrunk
-PKG_VERSION:=2026.12.15
+PKG_VERSION:=2026.12.22
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-2.0-only
 

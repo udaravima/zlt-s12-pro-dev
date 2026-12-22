@@ -156,6 +156,10 @@ Still open:
   out and back in on every pass, and a command that lost the lock just failed.
   25 passes in a row on the modem: the rule never missing, no errors. (This last
   version has not been through a modem restart yet.)
+- If the modem restarts *again* while the helper is at work, the helper starts over:
+  new 5 minutes, and nothing it knew about the previous boot counts. Before that it
+  could run out of time and report a guard that was gone. (Installed
+  2026-12-22; tested on the PC, not at a real double restart.)
 - Tests: `scripts/tests/modem-harden.test.sh`.
 
 The SSH path in doc 03 (`adb forward tcp:2222 tcp:22`) needs sshd: start it
