@@ -16,10 +16,15 @@ const strip = !signin, small = Math.min(innerWidth, innerHeight) < 600;       //
 /* ---- settings. The first group is what a person can choose (kept in the browser), the second is ours. */
 const mine = { scene: 'clearing', quality: 'auto', light: 'lantern', bear: 'stands' };
 const opt = { ...mine, size: .8, near: 1.5, far: 1.2, mist: 1, branching: .3, leaves: .3, dist: 16.5, yaw: .25 };
+const first = { ...opt };       // the values as delivered, for "Start again"
+/* the fine knobs: [smallest, largest, step]. A rebuild is only needed for the ones that change the dots themselves. */
+const NUM = { size: [.3, 2, .05], near: [0, 5, .1], far: [.3, 3, .1], branching: [0, 1, .05], leaves: [0, 1, .05], mist: [0, 2.5, .1], dist: [5, 26, .1], yaw: [-3.14, 3.14, .01] };
+const REBUILD = { near: 1, far: 1, branching: 1, leaves: 1 };
 const LISTS = { scene: ['clearing', 'tree'], quality: ['auto', 'full', 'medium', 'light', 'picture'], light: ['lantern', 'tree', 'off'], bear: ['stands', 'walks', 'click'] };
-const store = (box, k, v) => { try { if (v === undefined) return box().getItem('polarbear.forest.' + k); box().setItem('polarbear.forest.' + k, v); } catch (e) { /* private window: not kept */ } return null; };
+const store = (box, k, v) => { try { if (v === undefined) return box().getItem('polarbear.forest.' + k); if (v === null) box().removeItem('polarbear.forest.' + k); else box().setItem('polarbear.forest.' + k, v); } catch (e) { /* private window: not kept */ } return null; };
 const local = () => localStorage, session = () => sessionStorage;
 for (const k in mine) { const v = store(local, k); if (LISTS[k].includes(v)) opt[k] = v; }
+for (const k in NUM) { const v = parseFloat(store(local, k)); if (isFinite(v)) opt[k] = Math.min(NUM[k][1], Math.max(NUM[k][0], v)); }
 if (strip) opt.scene = 'clearing';
 /* Quality: how many dots, milliseconds between two pictures, sharpness, bigger dots where there are fewer.
  * calm: no wind; a new picture is drawn only when something changes. */
@@ -381,38 +386,55 @@ function draw(t, scan) {
 	const m = look(w, h), hot = lamp.hot;
 	gl.viewport(0, 0, w, h); gl.clearColor(...(day ? [.835, .878, .866] : [.020, .047, .047]), 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 	gl.uniformMatrix4fv(loc.m, false, m); gl.uniform1f(loc.t, t); gl.uniform1f(loc.scan, scan); gl.uniform1f(loc.day, day ? 1 : 0); gl.uniform3fv(loc.cam, eye);
-	gl.uniform1f(loc.size, opt.size * LEVELS[level].grow * bigger); gl.uniform1f(loc.grow, LEVELS[level].grow * bigger); gl.uniform1f(loc.mist, opt.mist); gl.uniform1f(loc.open, grove() ? orbit.dist : 0);
+	gl.uniform1f(loc.mist, opt.mist); gl.uniform1f(loc.open, grove() ? orbit.dist : 0);
 	gl.uniform1f(loc.px, Math.min(zoom, 2.6) * h * .5 * 1.55 * (strip ? 2.6 : 1));
 	gl.uniform4f(loc.lamp, ...lamp.at, lamp.power); gl.uniform4f(loc.hot, hot ? hot.x : 0, hot ? hot.z : 0, hot ? hot.r : 1, lamp.heat);
 	gl.uniform4f(loc.bear4, bear.x, bear.y, bear.z, bear.turn); gl.uniform3f(loc.step3, bear.phase, Math.min(1, bear.go * 1.15), bear.touched);
-	dots('bear', 40, counts.bear); dots('big', 40, counts.big); dots('forest', 28, counts.forest);
+	for (const name of ['bear', 'big', 'forest']) { const g = grow[name] * bigger; gl.uniform1f(loc.size, opt.size * g); gl.uniform1f(loc.grow, g); dots(name, name === 'forest' ? 28 : 40, counts[name]); }
 }
 
-/* ---- orders to the workshop. A newer order replaces one that isn't finished. */
-let worker = null, working = false, bearAmount = 0, startedIn = 0, version = 0;
+/* ---- orders to the workshop, one at a time. A draft is a quick first build with few dots; all the dots follow by themselves.
+ * A build with few dots is always let finish, so that something new keeps appearing while a slider moves. A big one is
+ * dropped as soon as there is a newer order. "level" is what the device shall get, grow what the dots on the screen were made for. */
+const FEW = LEVELS.light.amount, grow = { forest: 1, big: 1, bear: 1 };
+let worker = null, code = '', running = null, next = null, later = 0, slid = -1e3, measuring = false, bearAmount = 0, startedIn = 0, version = 0;
 function arrived(done) {
 	const newScene = shown !== done.scene || !counts.bear;
 	for (const name of ['forest', 'big', 'bear']) {
 		if (name === 'bear' && !done.bear) continue;
 		const data = done[name], width = name === 'forest' ? 7 : 10; counts[name] = data ? data.length / width : 0; if (!data) continue;
-		if (!buffers[name]) buffers[name] = gl.createBuffer();
+		if (!buffers[name]) buffers[name] = gl.createBuffer(); grow[name] = LEVELS[done.as].grow;
 		gl.bindBuffer(gl.ARRAY_BUFFER, buffers[name]); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
 	}
 	({ trees, bearHome } = done); shown = done.scene; madeIn = done.ms; if (done.bear) bearAmount = done.bearAmount; lamp.hot = null; lamp.heat = 0;
 	if (newScene) home();
-	version++; cv.classList.add('on'); if (newScene) busy = performance.now(); wake(); done.then();      // a scene that has just come up gets its time, however late the page was
+	version++; cv.classList.add('on'); if (newScene) busy = performance.now(); wake();      // a scene that has just come up gets its time, however late the page was
+	if (!startedIn) startedIn = Math.round(performance.now() - began);
+	const n = next; next = null; if (n) return start(...n);
+	if (measuring) { measuring = false; setLevel(choose()); if (running) return; }
+	if (done.draft) later = setTimeout(start, Math.max(0, slid + 300 - performance.now()));      // while a slider moves, all the dots wait for it to rest
 }
-function order(then = () => {}) {
-	const amount = LEVELS[level].amount * part, wantBear = Math.min(1, amount * 1.6), job = { scene: opt.scene, round: opt.scene === 'tree', strip, small, amount, bear: wantBear !== bearAmount ? wantBear : 0 };
-	for (const k of ['near', 'far', 'branching', 'leaves']) job[k] = opt[k];
-	const finish = done => arrived(Object.assign(done, { scene: job.scene, bearAmount: wantBear, then }));
+function order(draft, usual) {
+	clearTimeout(later); later = 0;
+	if (running && running.few) { next = [draft, usual]; return; }
+	if (running && worker) { worker.terminate(); worker = null; }
+	start(draft, usual);
+}
+/* usual: the draft gets no more than the delivered density, so that it comes up fast whatever the sliders say */
+function start(draft, usual) {
+	later = 0; draft = !!draft && LEVELS[level].amount > FEW;
+	const as = draft ? 'light' : level, amount = LEVELS[as].amount * part, wantBear = Math.min(1, amount * 1.6);
+	const job = { scene: opt.scene, round: opt.scene === 'tree', strip, small, amount, bear: wantBear === bearAmount || draft && counts.bear ? 0 : wantBear };
+	for (const k of ['near', 'far', 'branching', 'leaves']) job[k] = usual && draft && (k === 'near' || k === 'far') ? Math.min(opt[k], first[k]) : opt[k];
+	const finish = done => { running = null; arrived(Object.assign(done, { scene: job.scene, bearAmount: wantBear, as, draft })); };
+	running = { few: LEVELS[as].amount <= FEW };
 	try {
-		if (working) { worker.terminate(); worker = null; }
-		if (!worker) worker = new Worker(URL.createObjectURL(new Blob([`const { make } = (${workshop})(); onmessage = e => { const d = make(e.data); postMessage(d, ['forest', 'big', 'bear'].filter(n => d[n]).map(n => d[n].buffer)); };`], { type: 'text/javascript' })));
-		worker.onmessage = e => { working = false; finish(e.data); };
-		worker.onerror = () => { worker = null; working = false; finish(make(job)); };
-		working = true; worker.postMessage(job);
-	} catch (e) { worker = null; working = false; finish(make(job)); }      // no workers here: then the page has to wait
+		if (!code) code = URL.createObjectURL(new Blob([`const { make } = (${workshop})(); onmessage = e => { const d = make(e.data); postMessage(d, ['forest', 'big', 'bear'].filter(n => d[n]).map(n => d[n].buffer)); };`], { type: 'text/javascript' }));
+		if (!worker) worker = new Worker(code);
+		worker.onmessage = e => finish(e.data);
+		worker.onerror = () => { worker = null; finish(make(job)); };
+		worker.postMessage(job);
+	} catch (e) { worker = null; finish(make(job)); }      // no workers here: then the page has to wait
 }
 /* ---- which quality? */
 const renderer = (() => { const x = gl.getExtension('WEBGL_debug_renderer_info'); return String(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)); })();
@@ -429,6 +451,8 @@ function setLevel(next) {
 	if (opt.quality === 'auto') store(session, 'auto', next);      // the next page starts with it at once
 	if (next === level && counts.forest) return wake(); level = next; slow = LEVELS[level].gap; order();
 }
+/* Look anew what this device can take: few dots first, they are timed, then as many as it can. */
+function measure() { if (noChip || opt.quality !== 'auto') { level = choose(); return order(true); } store(session, 'auto', null); level = 'light'; slow = LEVELS[level].gap; measuring = true; order(); }
 const moves = () => !still && !LEVELS[level].calm;
 
 /* ---- the loop. clock: the wind's own time; it runs slower and slower when nobody touches anything. */
@@ -442,18 +466,23 @@ function frame(now) {
 	const gap = last ? now - last : want, dt = Math.min(.1, gap / 1000); last = now; idle = now - busy > REST;
 	speed += ((moves() && !idle ? 1 : 0) - speed) * Math.min(1, dt * 1.6); if (speed < .02 && (idle || !moves())) speed = 0;
 	clock += dt * speed;
-	if (opt.quality === 'auto' && moves() && !working && clock > 2 && gap < 1000) {        // too slow after all: one level down
+	if (opt.quality === 'auto' && moves() && !running && clock > 2 && gap < 1000) {        // too slow after all: one level down
 		slow = slow * .95 + (gap - want) * .05; if (slow > 45 && level !== 'light') return setLevel({ full: 'medium', medium: 'light' }[level]);
 	} else slow = 0;
 	shine(dt); if (!still) walk(dt);
 	const at = [version, clock.toFixed(3), lamp.at.map(v => v.toFixed(2)), lamp.power.toFixed(2), lamp.heat.toFixed(2), bear.x.toFixed(3), bear.z.toFixed(3), bear.turn.toFixed(3), bear.phase.toFixed(3), bear.touched.toFixed(2), orbit.yaw.toFixed(3), orbit.pitch.toFixed(3), orbit.dist.toFixed(2), cv.clientWidth, cv.clientHeight].join();
-	if (at === before) { if (++same > 8 && !speed && !working) awake = false; return; }      // nothing new for a while: sleep until somebody touches it
+	if (at === before) { if (++same > 8 && !speed && !running) awake = false; return; }      // nothing new for a while: sleep until somebody touches it
 	before = at; same = 0; FOREST.pictures++;
 	draw(clock, strip || !moves() || clock > 4.5 ? 1e3 : 2 + 5 * clock + 4.2 * clock * clock);      // on the sign-in page the scan runs outwards once
 }
 window.FOREST = {
-	opt, lamp, bear, orbit, noChip, pictures: 0, get level() { return level; }, get awake() { return awake; }, get dots() { return counts.forest + counts.bear + counts.big; }, get startedIn() { return startedIn; }, get madeIn() { return madeIn; },
-	set(k, v) { if (!LISTS[k] || !LISTS[k].includes(v)) return; opt[k] = v; store(local, k, v); busy = performance.now(); if (k === 'bear') bear.to = null; if (k === 'scene') order(); if (k === 'quality') setLevel(choose()); version++; wake(); }
+	opt, first, lamp, bear, orbit, noChip, pictures: 0, get level() { return level; }, get awake() { return awake; }, get dots() { return counts.forest + counts.bear + counts.big; }, get startedIn() { return startedIn; }, get madeIn() { return madeIn; }, get building() { return !!(running || later); },
+	set(k, v) {
+		if (LISTS[k]) { if (!LISTS[k].includes(v)) return; opt[k] = v; store(local, k, v); if (k === 'bear') bear.to = null; if (k === 'scene') order(true); if (k === 'quality') { if (v === 'auto') measure(); else { measuring = false; setLevel(v); } } }
+		else if (NUM[k]) { v = Math.min(NUM[k][1], Math.max(NUM[k][0], +v)); if (!isFinite(v)) return; opt[k] = v; store(local, k, v); if (k === 'dist') orbit.dist = v; if (k === 'yaw') orbit.yaw = v; if (REBUILD[k]) { slid = performance.now(); order(true); } }
+		else return;
+		busy = performance.now(); version++; wake();
+	}
 };
 
 /* ---- the small box with the choices: beside day and night, or in the corner of the sign-in page */
@@ -461,20 +490,54 @@ const say = s => window._ ? _(s) : s, WORDS = {
 	scene: ['Scene', 'Clearing', 'One tree, in 3D'], quality: ['Quality', 'Automatic', 'Full', 'Medium', 'Light', 'Still picture'],
 	light: ['Light', 'Lantern', 'Whole tree', 'Off'], bear: ['Bear', 'Stands still', 'Walks around', 'Goes where you click'] };
 const make1 = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const box = make1('details', { className: 'forestbox' }, make1('summary', { textContent: say('Forest') }), make1('div', {}, ...Object.keys(mine).filter(k => k !== 'scene' || !strip).map(k => {
+const drop = k => {
 	const s = make1('select', {}, ...LISTS[k].map((value, i) => make1('option', { value, textContent: say(WORDS[k][i + 1]), selected: opt[k] === value })));
 	s.addEventListener('change', () => { FOREST.set(k, s.value); note(); }); return make1('label', {}, make1('span', { textContent: say(WORDS[k][0]) }), s);
-}), make1('p', {})));
+};
+/* the fine knobs, as sliders under "Advanced", so you can find the values you like. "Copy settings" gives a line to tell us. */
+const times = v => (v < 1 ? v.toFixed(2) : v.toFixed(1)) + '\u00d7', pct = v => Math.round(v * 100) + '%', metres = v => v.toFixed(1) + ' m', deg = v => Math.round(v * 57.3) + '\u00b0';
+const KNOBS = [['size', 'Dot size', times], ['near', 'Density, close', times], ['far', 'Density, all over', times], ['branching', 'Branching trees', pct], ['leaves', 'Leaves on them', pct], ['mist', 'Mist', times]];
+if (!strip) KNOBS.push(['dist', 'One tree: distance', metres], ['yaw', 'One tree: turn', deg]);
+const sliders = {};
+const line = make1('input', { type: 'text', readOnly: true, className: 'words', 'aria-label': say('Your settings') });
+const tell = () => line.value = Object.keys(NUM).filter(k => opt[k] !== first[k]).map(k => k + '=' + String(+(+opt[k]).toFixed(2))).join('&') || say('as delivered');
+const slide = ([k, label, fmt]) => {
+	const out = make1('output', {}), i = sliders[k] = make1('input', { type: 'range', min: NUM[k][0], max: NUM[k][1], step: NUM[k][2], value: opt[k] });
+	i.show = () => out.textContent = fmt(+i.value); i.show();
+	i.addEventListener('input', () => { i.show(); FOREST.set(k, i.value); tell(); });
+	return make1('label', { className: 'slide' }, make1('span', {}, make1('span', { textContent: say(label) }), out), i);
+};
+/* Turning the tree by hand and the wheel change the view too: take that over into the sliders and the line. */
+const follow = () => {
+	if (!advanced.open || !grove()) return;
+	for (const [k, v] of [['dist', orbit.dist], ['yaw', Math.atan2(Math.sin(orbit.yaw), Math.cos(orbit.yaw))]])
+		if (Math.abs(v - opt[k]) > NUM[k][2] / 2) { opt[k] = v; store(local, k, v); sliders[k].value = v; sliders[k].show(); tell(); }
+};
+const copy = make1('button', { type: 'button', textContent: say('Copy settings') });
+copy.addEventListener('click', async () => {
+	follow(); line.select(); let ok = false;
+	try { await navigator.clipboard.writeText(line.value); ok = true; } catch (e) { try { ok = document.execCommand('copy'); } catch (e) { /* then by hand: the line is marked */ } }
+	copy.textContent = say(ok ? 'Copied' : 'Now press Ctrl+C'); setTimeout(() => copy.textContent = say('Copy settings'), ok ? 1500 : 5000);
+});
+const back = make1('button', { type: 'button', className: 'quiet', textContent: say('Start again') });
+back.addEventListener('click', () => {      // forgotten, not written down: so this browser also gets values that are delivered later
+	for (const k in NUM) { opt[k] = first[k]; store(local, k, null); if (sliders[k]) { sliders[k].value = first[k]; sliders[k].show(); } }
+	orbit.dist = opt.dist; orbit.yaw = opt.yaw; orbit.by = 0; tell(); busy = performance.now(); version++; measure(); wake();
+});
+const advanced = make1('details', { className: 'advanced' }, make1('summary', { textContent: say('Advanced') }), make1('div', {}, ...KNOBS.map(slide), make1('div', { className: 'row' }, copy, back), line));
+const box = make1('details', { className: 'forestbox' }, make1('summary', { textContent: say('Forest') }), make1('div', {}, ...Object.keys(mine).filter(k => k !== 'scene' || !strip).map(drop), make1('p', {}), advanced));
+tell();
 const note = () => { const i = LISTS.quality.indexOf(level); box.querySelector('p').textContent = opt.quality !== 'auto' ? '' : say(noChip ? 'This browser draws without a graphics chip, so it gets the still picture.' : 'Chosen for this device: %s').replace('%s', say(WORDS.quality[i + 1]).toLowerCase()); };
-box.addEventListener('toggle', () => { note(); if (box.open) setTimeout(note, 900); });
+let following = 0;
+box.addEventListener('toggle', () => { note(); clearInterval(following); if (box.open) { setTimeout(note, 900); follow(); following = setInterval(follow, 700); } });
 document.addEventListener('click', e => { if (box.open && !box.contains(e.target)) box.open = false; });
 box.addEventListener('keydown', e => { if (e.key === 'Escape' && box.open) { box.open = false; box.firstChild.focus(); } });
 const colours = document.querySelector('#daynight');
 if (signin) signin.append(box); else if (colours) { const both = make1('span', { className: 'looks' }); colours.replaceWith(both); both.append(colours, box); }
 
 daylight(); addEventListener('resize', wake); document.addEventListener('visibilitychange', () => { if (!document.hidden) { busy = performance.now(); wake(); } });
-/* First a few dots at once, then as many as this device can take. A device that was measured on the page before starts there. */
+/* First a few dots at once, then as many as this device can take. If it was measured on a page before, that isn't done again. */
 const known = opt.quality === 'auto' ? store(session, 'auto') : opt.quality;
-if (noChip && opt.quality === 'auto') level = 'picture'; else if (LEVELS[known]) level = known;
-order(() => { startedIn = Math.round(performance.now() - began); if (!LEVELS[known]) setLevel(choose()); });
+if (noChip && opt.quality === 'auto') level = 'picture'; else if (LEVELS[known]) level = known; else measuring = true;
+order(level !== 'picture', true);
 })();

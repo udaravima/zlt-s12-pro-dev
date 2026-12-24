@@ -12,6 +12,8 @@ LuCI is the web page you use to set up an OpenWrt router. These three looks chan
 
 The trees, the ground and the bear are clouds of dots. Your pointer carries a lantern. A few seconds after you stop, the wind dies down and nothing is drawn any more.
 
+The *Forest* button holds its choices. Under *Advanced* are sliders for dot size, density, branching trees, leaves and mist. They are remembered in your browser; *Start again* takes them back.
+
 ### Polaris
 
 ![The northern sky around the pole star, with the sign-in form beside it](pictures/polaris.jpg)
@@ -84,6 +86,8 @@ The router only hands out files. The drawing is done by the device you look at i
 | Full | 1.39 million | 18 % |
 | Medium | 0.66 million | 15 % |
 | Light | 0.26 million | 8 % |
+
+A few dots come first and the rest fills in, so a page doesn't wait for the forest. More density means more dots on every page you open.
 
 An empty page takes 4 % in the same measurement. By itself it picks a level that suits the device, and the *Forest* button lets you choose. Without a graphics chip it shows a still picture. "Reduce motion" in your device's settings stops the wind.
 

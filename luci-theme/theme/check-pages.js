@@ -81,7 +81,31 @@ const login = async pg => { await pg.goto(B); await pg.fill('#luci_password', 't
 			// first seen long after it was opened (a tab in the background, a slow line): the forest must still come up whole
 			const late = async () => { const pg = await open(chip, { colorScheme: 'dark' }); await pg.route(/forest\.js/, async r => { await new Promise(f => setTimeout(f, 21500)); await r.continue(); }); await pg.goto(B, { waitUntil: 'commit' }); await pg.waitForFunction(() => window.FOREST && FOREST.dots > 0, null, { timeout: 40000 });
 				if (await F(pg, 'noChip')) return; await pg.waitForTimeout(6500); const before = (await light(pg))[1]; await pg.mouse.move(60, 60); await pg.waitForTimeout(5500); const after = (await light(pg))[1]; check('opened late: the whole forest is there without a touch', before > after * .9 || `${before} of ${after}`, true); };
-			await Promise.all([signin(), inside(), scrolled(), plain(), calm(), late()]); await chip.close();
+			// the sliders under "Advanced", and how soon a forest is there. The orders to the workshop are written down: [how many of the dots]
+			const knobs = async () => {
+				const go = async (kept, session = {}) => { const pg = await open(chip, { colorScheme: 'dark', permissions: ['clipboard-read', 'clipboard-write'] });
+					await pg.addInitScript(([l, s]) => { if (!sessionStorage.getItem('set')) { for (const k in l) localStorage.setItem('polarbear.forest.' + k, l[k]); for (const k in s) sessionStorage.setItem('polarbear.forest.' + k, s[k]); sessionStorage.setItem('set', 1); }
+						window.jobs = []; window.workers = 0; const W = Worker; window.Worker = class extends W { constructor(...a) { super(...a); workers++; } postMessage(j, ...r) { jobs.push(j); return super.postMessage(j, ...r); } }; }, [kept, session]);
+					await pg.goto(B); await pg.waitForFunction(() => window.FOREST && FOREST.dots > 0, null, { timeout: 15000 }); return pg; };
+				const settle = pg => pg.evaluate(async () => { for (let d = -1, n = 0; n < 6;) { await new Promise(r => setTimeout(r, 200)); n = FOREST.dots === d && !FOREST.building ? n + 1 : 0; d = FOREST.dots; } });
+				const box = async pg => { await pg.click('.forestbox > summary'); if (!await pg.isVisible('.advanced .words')) await pg.click('.advanced > summary'); };
+				const first = async () => { const pg = await go({ far: 3, near: 5, branching: .6 }, { auto: 'full' }); if (await F(pg, 'noChip')) return; await settle(pg);
+					check('a device known from before: few dots first, not more for a high density, then all', await pg.evaluate(() => jobs.map(j => [j.amount, j.far, j.near, j.branching].join('/')).join(' ')), '0.18/1.2/1.5/0.6 1/3/5/0.6'); check('and it stays at its quality', await F(pg, 'level'), 'full'); };
+				const drag = async () => { const pg = await go({ quality: 'full' }); if (await F(pg, 'noChip')) return; await settle(pg); await box(pg);
+					const r = await pg.evaluate(async () => { const i = document.querySelectorAll('.advanced input[type=range]')[2], w = workers; let changes = 0, d = FOREST.dots; for (let k = 1; k <= 60; k++) { i.value = 1.2 + k * .03; i.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 40)); if (FOREST.dots !== d) { changes++; d = FOREST.dots; } } return { changes, workers: workers - w }; });
+					check('the forest changes while a density slider moves', r.changes > 1 || r.changes, true); check('and no build is thrown away for each step', r.workers, 0);
+					await settle(pg); check('then all the dots come, once', await pg.evaluate(() => { const j = jobs.slice(3); return j.filter(j => j.amount === 1).length + ' ' + jobs[jobs.length - 1].amount + ' ' + jobs[jobs.length - 1].far; }), '1 1 3');
+					await pg.reload(); await pg.waitForFunction(() => window.FOREST && FOREST.dots > 0); check('the slider is remembered', await pg.evaluate(() => FOREST.opt.far + ' ' + document.querySelector('.words').value), '3 far=3'); check('sliders: script errors', pg.errs.join('|'), ''); };
+				const again = async () => { const pg = await go({ far: 3 }, { auto: 'light' }); if (await F(pg, 'noChip')) return; await settle(pg); await box(pg); const n = await pg.evaluate(() => jobs.length); await pg.evaluate(() => sessionStorage.removeItem('polarbear.forest.auto')); await pg.click('.advanced .quiet'); await settle(pg);
+					check('Start again: nothing stays written down', await pg.evaluate(() => Object.keys(localStorage).filter(k => /forest/.test(k)).join()), ''); check('the line says so', await pg.inputValue('.words'), 'as delivered');
+					check('and the device is measured anew', await pg.evaluate(n => jobs[n].amount + ' ' + (sessionStorage.getItem('polarbear.forest.auto') === FOREST.level), n), '0.18 true'); };
+				const turn = async () => { const pg = await go({ scene: 'tree', quality: 'light' }); if (await F(pg, 'noChip')) return; await settle(pg); await box(pg);
+					await pg.mouse.move(500, 200); await pg.mouse.down(); await pg.mouse.move(700, 205, { steps: 6 }); await pg.mouse.up(); await pg.mouse.wheel(0, 300); await pg.waitForTimeout(3500); await box(pg);
+					await pg.click('.advanced .row button:first-child'); await pg.waitForTimeout(200); const l = await pg.inputValue('.words'), o = await pg.evaluate(() => FOREST.orbit), yaw = Math.atan2(Math.sin(o.yaw), Math.cos(o.yaw));
+					check('a view turned by hand is in the line', Math.abs(+(/yaw=([-\d.]+)/.exec(l) || [])[1] - yaw) < .02 && Math.abs(+(/dist=([\d.]+)/.exec(l) || [])[1] - o.dist) < .1 || l, true); check('Copied: it is on the clipboard', await pg.evaluate(() => navigator.clipboard.readText()), l);
+					await pg.waitForTimeout(1600); await pg.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('no')); document.execCommand = () => false; }); await pg.click('.advanced .row button:first-child'); check('no clipboard: it does not say Copied', await pg.textContent('.advanced .row button:first-child'), 'Now press Ctrl+C'); };
+				await Promise.all([first(), drag(), again(), turn()]); };
+			await Promise.all([signin(), inside(), scrolled(), plain(), calm(), late(), knobs()]); await chip.close();
 		};
 		const half = Math.ceil(pages.length / 2);
 		const talk = async () => {

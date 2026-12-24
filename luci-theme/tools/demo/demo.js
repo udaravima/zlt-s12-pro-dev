@@ -17,7 +17,7 @@
 	for (const l in looks) { const a = make('a', { href: `../${l}/${page}`, textContent: looks[l] }); if (l == look) a.setAttribute('aria-current', 'page'); bar.append(a); }
 	document.body.append(make('style', { textContent: `.demobar { position: fixed; z-index: 50; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 2px; padding: 5px; border-radius: 12px; background: var(--ink); font-size: .9rem; white-space: nowrap; }
 		.demobar a { padding: 5px 12px; border-radius: 8px; color: var(--water); text-decoration: none; } .demobar a[aria-current] { background: var(--water); color: var(--ink); font-weight: 650; } .demobar a:first-child { opacity: .8; }
-		main { padding-bottom: 80px !important; } @media (max-width: 480px) { .demobar a { padding: 5px 8px; } } @media (max-width: 760px) { .signin .forestbox { bottom: 68px; } .skynote { padding-bottom: 68px !important; } }` }), bar);
+		main { padding-bottom: 80px !important; } @media (max-width: 480px) { .demobar a { padding: 5px 8px; } } @media (max-width: 760px) { .signin .forestbox { bottom: 68px; } .signin .forestbox > div { max-height: calc(100vh - 124px); } .skynote { padding-bottom: 68px !important; } }` }), bar);
 
 	/* nothing here is a real router: buttons and links that would need one say so */
 	const note = make('div', { role: 'status', hidden: true }); note.style.cssText = 'position:fixed;z-index:51;left:50%;bottom:66px;transform:translateX(-50%);padding:8px 14px;border-radius:10px;background:var(--floe);color:var(--ink);box-shadow:0 6px 30px var(--shade)'; document.body.append(note);
