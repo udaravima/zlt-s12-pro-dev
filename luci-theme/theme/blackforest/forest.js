@@ -14,13 +14,13 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const strip = !signin, small = Math.min(innerWidth, innerHeight) < 600;       // behind a page: only a strip at the top
 
 /* ---- settings. The first group is what a person can choose (kept in the browser), the second is ours. */
-const mine = { scene: 'clearing', quality: 'auto', light: 'lantern', bear: 'stands' };
-const opt = { ...mine, size: .8, near: 1.5, far: 1.2, mist: 1, branching: .3, leaves: .3, dist: 16.5, yaw: .25 };
+const mine = { scene: 'clearing', quality: 'auto', light: 'lantern', bear: 'stands', flies: 'on' };
+const opt = { ...mine, size: .8, near: 1.5, far: 1.2, mist: 1, branching: .3, leaves: .3, dist: 16.5, yaw: .25, swarm: 60, wave: 1 };
 const first = { ...opt };       // the values as delivered, for "Start again"
 /* the fine knobs: [smallest, largest, step]. A rebuild is only needed for the ones that change the dots themselves. */
-const NUM = { size: [.3, 2, .05], near: [0, 5, .1], far: [.3, 3, .1], branching: [0, 1, .05], leaves: [0, 1, .05], mist: [0, 2.5, .1], dist: [5, 26, .1], yaw: [-3.14, 3.14, .01] };
+const NUM = { size: [.3, 2, .05], near: [0, 5, .1], far: [.3, 3, .1], branching: [0, 1, .05], leaves: [0, 1, .05], mist: [0, 2.5, .1], dist: [5, 26, .1], yaw: [-3.14, 3.14, .01], swarm: [10, 200, 5], wave: [0, 2, .1] };
 const REBUILD = { near: 1, far: 1, branching: 1, leaves: 1 };
-const LISTS = { scene: ['clearing', 'tree'], quality: ['auto', 'full', 'medium', 'light', 'picture'], light: ['lantern', 'tree', 'off'], bear: ['stands', 'walks', 'click'] };
+const LISTS = { scene: ['clearing', 'tree'], quality: ['auto', 'full', 'medium', 'light', 'picture'], light: ['lantern', 'tree', 'off'], bear: ['stands', 'walks', 'click'], flies: ['on', 'off'] };
 const store = (box, k, v) => { try { if (v === undefined) return box().getItem('polarbear.forest.' + k); if (v === null) box().removeItem('polarbear.forest.' + k); else box().setItem('polarbear.forest.' + k, v); } catch (e) { /* private window: not kept */ } return null; };
 const local = () => localStorage, session = () => sessionStorage;
 for (const k in mine) { const v = store(local, k); if (LISTS[k].includes(v)) opt[k] = v; }
@@ -211,7 +211,7 @@ const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.c
 const pr = gl.createProgram();
 gl.attachShader(pr, sh(gl.VERTEX_SHADER, `
 attribute vec3 p, n; attribute vec4 a; uniform mat4 m; uniform float t, scan, px, day, size, mist, open, grow; uniform vec3 cam; varying vec4 c;
-uniform vec4 lamp, hot, bear4; uniform vec3 step3;   // lantern: place, strength. tree: x z radius strength. bear: place, heading. step: phase, stride, touched
+uniform vec4 lamp, hot, bear4; uniform vec4 wave[3]; uniform float force[3]; uniform vec3 step3;   // lantern: place, strength. tree: x z radius strength. bear: place, heading. wave: place, radius. step: phase, stride, touched
 const vec3 MOON = vec3(-.5, .66, -.4), SKY = vec3(.72, .1, -.68);
 void main() {
 	bool bear = a.z > 1.5 && a.z < 2.5, bark = a.z > 2.5, ground = a.z > .5 && a.z < 1.5, tree = a.z < .5;
@@ -234,8 +234,13 @@ void main() {
 		if (!leaf) { facing = step(-.15, dot(n, normalize(cam - q))); lit = a.x * (.17 + .08 * n.y + .22 * max(0., dot(n, SKY)) + .95 * max(0., dot(n, MOON))) * (.7 + .5 * a.w); }
 		else lit = a.x * .62;
 	}
+	float hit = 0.;                                       // the shockwave: a shell of light. The dots it passes glow and jump
+	for (int i = 0; i < 3; i++) if (force[i] > 0.) {
+		vec3 o = q - wave[i].xyz; float l = length(o), w = l - wave[i].w; w /= w > 0. ? .3 + .015 * wave[i].w : .9 + .11 * wave[i].w; float r = force[i] * exp(-w * w);      // sharp in front, a glowing tail behind
+		hit += r; if (!bear) q += o / max(l, .6) * r * .6 + vec3(0., r * .3, 0.);
+	}
 	float d = distance(q, cam); gl_Position = m * vec4(q, 1.);
-	float seen = smoothstep(0., 1.6, scan - d), front = exp(-pow((scan - d) * .55, 2.)) * step(scan, 95.);
+	float seen = smoothstep(0., 1.6, scan - d), front = exp(-pow((scan - d) * .55, 2.)) * step(scan, 95.); front = min(1., front + hit * (bear ? .55 : 1.));
 	float air = exp(-d * mist * (day > .5 ? .042 : .034));
 	vec3 low, high, far;
 	if (day > .5) { low = vec3(.10, .20, .18); high = vec3(.25, .40, .35); far = vec3(.70, .78, .76); }
@@ -246,6 +251,7 @@ void main() {
 	if (bear) col = day > .5 ? mix(vec3(.36, .42, .45), vec3(1.), sqrt(min(lit, 1.))) : mix(vec3(.10, .17, .22), vec3(1., .985, .94), min(lit, 1.));
 	else col = mix(far, col, bark ? min(1., air * 1.35) : air);
 	col = mix(col, day > .5 ? vec3(.80, .38, .08) : vec3(1., .80, .50), front * .8);
+	col = mix(col, day > .5 ? vec3(.86, .36, .02) : vec3(1., .74, .36), min(1., hit) * (bear ? .35 : .85));
 	float alpha = bear || bark ? 1. : (day > .5 ? .25 + .75 * air : .22 + .78 * air * (.5 + .5 * a.x)); alpha = max(alpha, front);
 	vec3 to = q - lamp.xyz, away = lamp.xyz - cam; float near = min(1., lamp.w * 1.7 * exp(-dot(to, to) / (4.5 + .028 * dot(away, away))));
 	float own = hot.w * (tree || bark ? 1. : 0.) * (1. - smoothstep(hot.z * .8, hot.z * 1.15, distance(q.xz, hot.xy)));
@@ -265,7 +271,7 @@ void main() {
 gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, `precision mediump float; varying vec4 c;
 void main() { vec2 r = gl_PointCoord - .5; if (dot(r, r) > .25 || c.a < .02) discard; gl_FragColor = c; }`));
 gl.linkProgram(pr); gl.useProgram(pr);
-const loc = {}; for (const n of ['m', 't', 'scan', 'px', 'day', 'cam', 'lamp', 'hot', 'bear4', 'step3', 'size', 'mist', 'open', 'grow']) loc[n] = gl.getUniformLocation(pr, n);
+const loc = {}; for (const n of ['m', 't', 'scan', 'px', 'day', 'cam', 'lamp', 'hot', 'bear4', 'step3', 'size', 'mist', 'open', 'grow', 'wave', 'force']) loc[n] = gl.getUniformLocation(pr, n);
 const A = {}; for (const n of ['p', 'a', 'n']) A[n] = gl.getAttribLocation(pr, n);
 function dots(name, stride, count) {
 	if (!count) return;
@@ -276,6 +282,58 @@ function dots(name, stride, count) {
 	gl.drawArrays(gl.POINTS, 0, count);
 }
 gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+/* ---- fireflies and the shockwave. The fireflies are few, so they are moved here and not on the chip: each has a home between
+ * the trees, some come to the lantern, and a wave throws them. They fade out with the wind, so at rest there is still nothing to draw. */
+const flyer = gl.createProgram();
+gl.attachShader(flyer, sh(gl.VERTEX_SHADER, `attribute vec4 f; uniform mat4 m; uniform float px; varying float b;
+	void main() { gl_Position = m * vec4(f.xyz, 1.); b = f.w; gl_PointSize = clamp(.24 * px / gl_Position.w, 7., 60.); if (b < .01) gl_Position = vec4(2., 2., 2., 1.); }`));
+gl.attachShader(flyer, sh(gl.FRAGMENT_SHADER, `precision mediump float; varying float b;
+	void main() { float d = length(gl_PointCoord - .5) * 2.; if (d > 1.) discard; float core = smoothstep(.26, .06, d), halo = pow(1. - d, 2.6) * .5;
+		gl_FragColor = vec4(mix(vec3(.72, .95, .28), vec3(1., 1., .74), core), (core + halo) * b); }`));
+gl.linkProgram(flyer);
+const flyAt = { f: gl.getAttribLocation(flyer, 'f'), m: gl.getUniformLocation(flyer, 'm'), px: gl.getUniformLocation(flyer, 'px') }, flyBuffer = gl.createBuffer();
+let flies = [], flyData = new Float32Array(0), nest = '';
+const SHARE = { full: 1, medium: .75, light: .5, picture: 0 }, LASTS = 2.3, waves = [];      // seconds a wave lasts; three at most
+function hatch() {                                  // only when their number or the scene has changed
+	const count = opt.flies === 'on' && !day && !still ? Math.round(opt.swarm * SHARE[level] * (strip ? .4 : 1)) : 0, now = [count, shown].join(); if (now === nest) return; nest = now;
+	const { R } = dice(4242); flies = [];
+	for (let i = 0; i < count; i++) {
+		let x, z; if (grove()) { const a = R(0, 6.283), r = R(1.5, 9); x = Math.sin(a) * r; z = Math.cos(a) * r; } else { z = strip ? R(9, 30) : 5.5 + 21 * Math.pow(R(), 1.3); x = R(-1, 1) * z * (strip ? 1 : .8); }
+		const y = land(x, z) + (grove() ? R(.4, 6.5) : R(.35, strip ? 3.4 : 3.2));
+		flies.push({ home: [x, y, z], at: [x, y, z], v: [0, 0, 0], a: [R(.5, 1.1), R(.4, .9), R(.5, 1.1)], p: [R(0, 6.28), R(0, 6.28), R(0, 6.28)], blink: R(.9, 1.7), phase: R(0, 6.28), keen: R() < .6, ring: R(.7, 2.4), turn: R(0, 6.28), spin: R(-.9, .9), flash: 0 });
+	}
+	flyData = new Float32Array(count * 4);
+}
+function fly(dt) {
+	hatch(); const go = dt * Math.min(1, speed * 1.5), lit = lamp.power > .15;
+	flies.forEach((f, i) => {
+		let to = f.home, pull = .22; f.turn += f.spin * go;
+		if (lit && f.keen && Math.hypot(lamp.at[0] - f.at[0], lamp.at[2] - f.at[2]) < 11) { to = [lamp.at[0] + Math.cos(f.turn) * f.ring, Math.max(land(lamp.at[0], lamp.at[2]) + .3, lamp.at[1] + Math.sin(f.turn * 1.3 + f.phase) * f.ring * .6), lamp.at[2] + Math.sin(f.turn) * f.ring]; pull = .9; }
+		for (let k = 0; k < 3; k++) { f.v[k] += ((to[k] - f.at[k]) * pull + Math.sin(clock * f.a[k] + f.p[k]) * (k === 1 ? .5 : 1.1) - f.v[k] * 1.1) * go; f.at[k] += f.v[k] * go; }
+		f.at[1] = Math.max(land(f.at[0], f.at[2]) + .15, f.at[1]);
+		for (const w of waves) { const o = f.at.map((v, k) => v - w.at[k]), l = Math.hypot(...o) || 1; if (l > w.was && l <= w.r) { f.v = f.v.map((v, k) => v + o[k] / l * 7 * w.force + (k === 1 ? 1.6 * w.force : 0)); f.flash = 1; } }
+		f.flash *= Math.exp(-dt * 1.3);
+		const pulse = Math.pow(Math.max(0, Math.sin(clock * f.blink + f.phase)), 2);
+		flyData.set([f.at[0], f.at[1], f.at[2], Math.min(1, pulse * .9 + .08 + f.flash) * Math.min(1, speed * 1.6)], i * 4);
+	});
+}
+/* The wave starts where a tree or the ground was touched. It runs out fast, then slower, and is gone after LASTS seconds. A tree gives a strong one, the ground a weaker one. */
+function strike(e) {
+	if (page(e) || moved > 5 || still || !moves() || !opt.wave) return;
+	feel(e); const hit = pointer && place(); if (!hit || !hit.what) return;
+	const tree = hit.what.H, at = tree ? [hit.what.x, hit.at[1], hit.what.z] : hit.at.slice();
+	waves.push({ at, age: 0, r: 0, was: 0, full: opt.wave * (tree ? 1 : .55), force: 0 }); if (waves.length > 3) waves.shift(); busy = performance.now(); wake();
+}
+function spread(dt) {
+	for (const w of waves) { w.age += dt; w.was = w.r; w.r = 30 * (1 - Math.exp(-w.age * .95)); w.force = w.full * Math.max(0, 1 - Math.pow(w.age / LASTS, 2)) * 1.15; }
+	while (waves.length && waves[0].age > LASTS) waves.shift(); if (waves.length) busy = performance.now();
+}
+function drawFlies(m, px) {
+	if (!flies.length || day) return;
+	gl.useProgram(flyer); gl.bindBuffer(gl.ARRAY_BUFFER, flyBuffer); gl.bufferData(gl.ARRAY_BUFFER, flyData, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(flyAt.f); gl.vertexAttribPointer(flyAt.f, 4, gl.FLOAT, false, 16, 0);
+	gl.uniformMatrix4fv(flyAt.m, false, m); gl.uniform1f(flyAt.px, px); gl.blendFunc(gl.SRC_ALPHA, gl.ONE); gl.depthMask(false);
+	gl.drawArrays(gl.POINTS, 0, flies.length); gl.depthMask(true); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(pr);
+}
 /* day and night can change while the page is open */
 let day = false;
 const daylight = () => { const d = root.getAttribute('data-darkmode') !== 'true'; if (d === day) return; day = d; version++; wake(); };
@@ -371,6 +429,7 @@ function shine(dt) {
 	bear.touched += ((hit && hit.what === bear ? 1 : 0) - bear.touched) * e;
 	if (!grab) { orbit.yaw += orbit.by * dt; orbit.by -= orbit.by * Math.min(1, dt * 2.5); if (Math.abs(orbit.by) < .002) orbit.by = 0; }
 }
+addEventListener('click', strike);
 addEventListener('click', e => {
 	if (opt.bear !== 'click' || page(e) || moved > 5) return;
 	feel(e); const hit = pointer && place(); if (!hit) return;
@@ -387,10 +446,12 @@ function draw(t, scan) {
 	gl.viewport(0, 0, w, h); gl.clearColor(...(day ? [.835, .878, .866] : [.020, .047, .047]), 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 	gl.uniformMatrix4fv(loc.m, false, m); gl.uniform1f(loc.t, t); gl.uniform1f(loc.scan, scan); gl.uniform1f(loc.day, day ? 1 : 0); gl.uniform3fv(loc.cam, eye);
 	gl.uniform1f(loc.mist, opt.mist); gl.uniform1f(loc.open, grove() ? orbit.dist : 0);
-	gl.uniform1f(loc.px, Math.min(zoom, 2.6) * h * .5 * 1.55 * (strip ? 2.6 : 1));
+	const px = Math.min(zoom, 2.6) * h * .5 * 1.55 * (strip ? 2.6 : 1); gl.uniform1f(loc.px, px);
+	gl.uniform4fv(loc.wave, [0, 1, 2].flatMap(i => waves[i] ? [...waves[i].at, waves[i].r] : [0, 0, 0, 0])); gl.uniform1fv(loc.force, [0, 1, 2].map(i => waves[i] ? waves[i].force : 0));
 	gl.uniform4f(loc.lamp, ...lamp.at, lamp.power); gl.uniform4f(loc.hot, hot ? hot.x : 0, hot ? hot.z : 0, hot ? hot.r : 1, lamp.heat);
 	gl.uniform4f(loc.bear4, bear.x, bear.y, bear.z, bear.turn); gl.uniform3f(loc.step3, bear.phase, Math.min(1, bear.go * 1.15), bear.touched);
 	for (const name of ['bear', 'big', 'forest']) { const g = grow[name] * bigger; gl.uniform1f(loc.size, opt.size * g); gl.uniform1f(loc.grow, g); dots(name, name === 'forest' ? 28 : 40, counts[name]); }
+	drawFlies(m, px);
 }
 
 /* ---- orders to the workshop, one at a time. A draft is a quick first build with few dots; all the dots follow by themselves.
@@ -469,14 +530,14 @@ function frame(now) {
 	if (opt.quality === 'auto' && moves() && !running && clock > 2 && gap < 1000) {        // too slow after all: one level down
 		slow = slow * .95 + (gap - want) * .05; if (slow > 45 && level !== 'light') return setLevel({ full: 'medium', medium: 'light' }[level]);
 	} else slow = 0;
-	shine(dt); if (!still) walk(dt);
-	const at = [version, clock.toFixed(3), lamp.at.map(v => v.toFixed(2)), lamp.power.toFixed(2), lamp.heat.toFixed(2), bear.x.toFixed(3), bear.z.toFixed(3), bear.turn.toFixed(3), bear.phase.toFixed(3), bear.touched.toFixed(2), orbit.yaw.toFixed(3), orbit.pitch.toFixed(3), orbit.dist.toFixed(2), cv.clientWidth, cv.clientHeight].join();
+	shine(dt); if (!still) walk(dt); spread(dt); fly(dt);
+	const at = [version, clock.toFixed(3), lamp.at.map(v => v.toFixed(2)), lamp.power.toFixed(2), lamp.heat.toFixed(2), bear.x.toFixed(3), bear.z.toFixed(3), bear.turn.toFixed(3), bear.phase.toFixed(3), bear.touched.toFixed(2), orbit.yaw.toFixed(3), orbit.pitch.toFixed(3), orbit.dist.toFixed(2), cv.clientWidth, cv.clientHeight, waves.map(w => w.r.toFixed(2)), flies.length].join();
 	if (at === before) { if (++same > 8 && !speed && !running) awake = false; return; }      // nothing new for a while: sleep until somebody touches it
 	before = at; same = 0; FOREST.pictures++;
 	draw(clock, strip || !moves() || clock > 4.5 ? 1e3 : 2 + 5 * clock + 4.2 * clock * clock);      // on the sign-in page the scan runs outwards once
 }
 window.FOREST = {
-	opt, first, lamp, bear, orbit, noChip, pictures: 0, get level() { return level; }, get awake() { return awake; }, get dots() { return counts.forest + counts.bear + counts.big; }, get startedIn() { return startedIn; }, get madeIn() { return madeIn; }, get building() { return !!(running || later); },
+	waves, get flies() { return flies; }, opt, first, lamp, bear, orbit, noChip, pictures: 0, get level() { return level; }, get awake() { return awake; }, get dots() { return counts.forest + counts.bear + counts.big; }, get startedIn() { return startedIn; }, get madeIn() { return madeIn; }, get building() { return !!(running || later); },
 	set(k, v) {
 		if (LISTS[k]) { if (!LISTS[k].includes(v)) return; opt[k] = v; store(local, k, v); if (k === 'bear') bear.to = null; if (k === 'scene') order(true); if (k === 'quality') { if (v === 'auto') measure(); else { measuring = false; setLevel(v); } } }
 		else if (NUM[k]) { v = Math.min(NUM[k][1], Math.max(NUM[k][0], +v)); if (!isFinite(v)) return; opt[k] = v; store(local, k, v); if (k === 'dist') orbit.dist = v; if (k === 'yaw') orbit.yaw = v; if (REBUILD[k]) { slid = performance.now(); order(true); } }
@@ -488,7 +549,7 @@ window.FOREST = {
 /* ---- the small box with the choices: beside day and night, or in the corner of the sign-in page */
 const say = s => window._ ? _(s) : s, WORDS = {
 	scene: ['Scene', 'Clearing', 'One tree, in 3D'], quality: ['Quality', 'Automatic', 'Full', 'Medium', 'Light', 'Still picture'],
-	light: ['Light', 'Lantern', 'Whole tree', 'Off'], bear: ['Bear', 'Stands still', 'Walks around', 'Goes where you click'] };
+	light: ['Light', 'Lantern', 'Whole tree', 'Off'], bear: ['Bear', 'Stands still', 'Walks around', 'Goes where you click'], flies: ['Fireflies', 'At night', 'None'] };
 const make1 = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const drop = k => {
 	const s = make1('select', {}, ...LISTS[k].map((value, i) => make1('option', { value, textContent: say(WORDS[k][i + 1]), selected: opt[k] === value })));
@@ -496,7 +557,7 @@ const drop = k => {
 };
 /* the fine knobs, as sliders under "Advanced", so you can find the values you like. "Copy settings" gives a line to tell us. */
 const times = v => (v < 1 ? v.toFixed(2) : v.toFixed(1)) + '\u00d7', pct = v => Math.round(v * 100) + '%', metres = v => v.toFixed(1) + ' m', deg = v => Math.round(v * 57.3) + '\u00b0';
-const KNOBS = [['size', 'Dot size', times], ['near', 'Density, close', times], ['far', 'Density, all over', times], ['branching', 'Branching trees', pct], ['leaves', 'Leaves on them', pct], ['mist', 'Mist', times]];
+const KNOBS = [['size', 'Dot size', times], ['near', 'Density, close', times], ['far', 'Density, all over', times], ['branching', 'Branching trees', pct], ['leaves', 'Leaves on them', pct], ['mist', 'Mist', times], ['swarm', 'Fireflies', v => String(Math.round(v))], ['wave', 'Shockwave', times]];
 if (!strip) KNOBS.push(['dist', 'One tree: distance', metres], ['yaw', 'One tree: turn', deg]);
 const sliders = {};
 const line = make1('input', { type: 'text', readOnly: true, className: 'words', 'aria-label': say('Your settings') });

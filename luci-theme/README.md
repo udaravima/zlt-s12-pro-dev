@@ -12,7 +12,9 @@ LuCI is the web page you use to set up an OpenWrt router. These three looks chan
 
 The trees, the ground and the bear are clouds of dots. Your pointer carries a lantern. A few seconds after you stop, the wind dies down and nothing is drawn any more.
 
-The *Forest* button holds its choices. Under *Advanced* are sliders for dot size, density, branching trees, leaves and mist. They are remembered in your browser; *Start again* takes them back.
+At night there are fireflies, and some of them gather round your lantern. Click or tap a tree and a ring of light runs out from it through the forest, throwing the fireflies aside.
+
+The *Forest* button holds its choices; the fireflies can be turned off there. Under *Advanced* are sliders for dot size, density, branching trees, leaves, mist, the number of fireflies and the strength of the ring. They are remembered in your browser; *Start again* takes them back.
 
 ### Polaris
 
@@ -89,13 +91,13 @@ The router only hands out files. The drawing is done by the device you look at i
 
 A few dots come first and the rest fills in, so a page doesn't wait for the forest. More density means more dots on every page you open.
 
-An empty page takes 4 % in the same measurement. By itself it picks a level that suits the device, and the *Forest* button lets you choose. Without a graphics chip it shows a still picture. "Reduce motion" in your device's settings stops the wind.
+An empty page takes 4 % in the same measurement. By itself it picks a level that suits the device, and the *Forest* button lets you choose. Without a graphics chip it shows a still picture. The fireflies and the ring add about 5 % to the graphics chip's time per picture; the table was measured without them. "Reduce motion" in your device's settings stops the wind, the fireflies and the ring.
 
 ## Tested, and not tested
 
 Tested in Chrome, on OpenWrt 25.12.6: 19 LuCI pages in each look, by day, by night and at phone size, plus installing, switching and going back.
 
-Black Forest also runs smoothly on one recent top phone.
+Black Forest also runs smoothly on one recent top phone. That was before the fireflies and the ring.
 
 Not tested yet: Firefox, Safari, ordinary and older phones, battery use, other OpenWrt versions, and the pages of most add-ons. If you try one of these, please open an issue and say how it went, also if it simply worked.
 
