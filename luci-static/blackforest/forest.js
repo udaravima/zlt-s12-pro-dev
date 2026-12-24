@@ -336,15 +336,19 @@ function walk(dt) {
 const lamp = { at: [0, 1, 20], power: 0, hot: null, heat: 0 };
 let pointer = null, grab = null;
 const page = e => e.target.closest && e.target.closest('form, a, button, summary, .forestbox, #topmenu, #links, #maincontent, footer, #modal_overlay');
+/* The strip stays where it is when a page is scrolled. Under a sheet that has slid over it, it doesn't feel the pointer. */
+const covered = e => { if (strip && scrollY > 8 && e.target.closest) for (let n = e.target; n && n !== document.body; n = n.parentElement) if (!/^(transparent|rgba\(0, 0, 0, 0\))$/.test(getComputedStyle(n).backgroundColor)) return true; return false; };
+const feel = e => { pointer = [e.clientX, e.clientY]; if (inside() && covered(e)) pointer = null; };
+if (strip) addEventListener('scroll', () => { pointer = null; }, { passive: true });
 const inside = () => { const b = cv.getBoundingClientRect(); return pointer && pointer[1] < b.bottom && pointer[1] >= b.top; };
 let busy = 0;                                       // when somebody last moved something: then pictures come faster
 addEventListener('pointermove', e => {
-	pointer = [e.clientX, e.clientY]; if (inside()) { busy = performance.now(); wake(); }
+	feel(e); if (inside()) { busy = performance.now(); wake(); }
 	if (!grab) return;
 	const dx = e.clientX - grab.x, dy = e.clientY - grab.y; grab.far += Math.abs(dx) + Math.abs(dy); grab.x = e.clientX; grab.y = e.clientY;
 	if (grab.far > 5) { orbit.yaw += dx * .006; orbit.by = dx * .006 * 30; orbit.pitch = Math.min(.22, Math.max(-1.1, orbit.pitch - dy * .004)); }
 });
-addEventListener('pointerdown', e => { pointer = [e.clientX, e.clientY]; if (inside()) { busy = performance.now(); wake(); } grab = !page(e) && grove() ? { x: e.clientX, y: e.clientY, far: 0 } : null; moved = 0; });
+addEventListener('pointerdown', e => { feel(e); if (inside()) { busy = performance.now(); wake(); } grab = !page(e) && grove() ? { x: e.clientX, y: e.clientY, far: 0 } : null; moved = 0; });
 let moved = 0;
 for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => { moved = grab ? grab.far : 0; grab = null; });
 addEventListener('wheel', e => { if (!page(e) && grove()) { orbit.dist = Math.min(26, Math.max(5, orbit.dist * Math.exp(e.deltaY * .001))); busy = performance.now(); wake(); } }, { passive: true });
@@ -364,7 +368,7 @@ function shine(dt) {
 }
 addEventListener('click', e => {
 	if (opt.bear !== 'click' || page(e) || moved > 5) return;
-	pointer = [e.clientX, e.clientY]; const hit = place(); if (!hit) return;
+	feel(e); const hit = pointer && place(); if (!hit) return;
 	let [x, , z] = hit.at;
 	const fit = () => { if (grove()) { const l = Math.hypot(x, z); if (l > 11) { x *= 11 / l; z *= 11 / l; } } else { z = Math.min(26, Math.max(NEAR, z)); x = Math.max(-z * .8, Math.min(z * .8, x)); } };
 	fit(); for (let i = 0; i < 80 && !free(x, z); i++) { x += luck(-.7, .7); z += luck(-.7, .5); fit(); }

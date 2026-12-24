@@ -31,13 +31,16 @@ html { background: var(--water); } body { background: none; position: relative; 
 #forest { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; opacity: 0; transition: opacity .5s; }
 #forest.on { opacity: 1; }
 
-/* a page: the forest is a strip at the top. It fades into the page, and behind the name into the dark */
-body:not(:has(> .signin)) #forest { position: absolute; height: var(--strip); }
+/* a page: the forest is a strip at the top of the screen. It stays there when the page is scrolled, and the content moves
+   over it. It fades into the page, and behind the name into the dark */
+body:not(:has(> .signin)) #forest { height: var(--strip); }
 body:not(:has(> .signin)):has(#forest)::after {
-	content: ""; position: absolute; inset: 0 0 auto; height: calc(var(--strip) + 1px); z-index: -1; pointer-events: none;
+	content: ""; position: fixed; inset: 0 0 auto; height: calc(var(--strip) + 1px); z-index: -1; pointer-events: none;
 	background: linear-gradient(transparent 55%, var(--water)), linear-gradient(90deg, var(--water) 90px, transparent 420px);
 }
 body:has(#forest) main { padding-top: calc(var(--strip) - 62px); }
+/* a title and its text have no sheet of their own: over the trees they get a soft ground */
+body:has(#forest) main :is(h2[name="content"], .cbi-map > h2, .cbi-map > .cbi-map-descr) { text-shadow: 0 0 3px var(--water), 0 0 6px var(--water), 0 0 10px var(--water), 0 0 10px var(--water); }
 .mark .dot { fill: #0b1616; } :root:not([data-darkmode="true"]) .mark .coat { fill: var(--ink); } :root:not([data-darkmode="true"]) .mark .dot { fill: var(--floe); }
 
 /* sign in: the form on the left, the clearing with the bear on the right */
