@@ -589,6 +589,9 @@ marker absent, line `idle`, internet up), and ring and playback worked again.
 
 ## 12. Using this repo as an OpenWrt feed
 
+The short way for other owners is [`try-it/`](../try-it/README.md): one command builds everything in
+OpenWrt's own build container, one installs it. This section is the way by hand.
+
 Other owners of this router can build the packages with the standard OpenWrt
 feed mechanism. In the 25.12.5 ramips/mt7621 SDK:
 

@@ -7,7 +7,7 @@
 #          luci-app-slic-fxs (LuCI pages, architecture-independent; doc 16)
 #
 # Prereqs (see the phone-port doc, "How to reproduce"):
-#   - OpenWrt SDK 25.12.6 ramips/mt7621 unpacked at $SDK
+#   - the OpenWrt SDK (ramips/mt7621) of the router's release, unpacked at $SDK
 #   - ./slicctl/fetch-vpapi.sh run once
 #   - optional: ./slicctl/stock_profiles.c (tools/extract_profiles.py on a
 #     stock dump) adds Tozed's DC/ring set, selectable with SLIC_DC/SLIC_RING=B
@@ -17,7 +17,10 @@ set -e
 SDK=${SDK:-$HOME/owrt-sdk/openwrt-sdk-25.12.6-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64}
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$HERE/build
-KVER=${KVER:-6.12.112}
+# the kernel this SDK is for: modules fit no other
+KVER=${KVER:-$(ls -d "$SDK"/build_dir/target-*/linux-ramips_mt7621/linux-[0-9]* 2>/dev/null | sed 's|.*/linux-||' | head -n 1)}
+[ -n "$KVER" ] || { echo "no kernel found under $SDK: is that the unpacked ramips/mt7621 SDK?"; exit 1; }
+JOBS=${JOBS:-$(n=$(nproc 2>/dev/null || echo 1); [ "$n" -le 8 ] || n=8; echo "$n")}
 mkdir -p "$OUT"
 
 # --- kernel modules ---
@@ -42,7 +45,8 @@ grep -q '^CONFIG_PACKAGE_kmod-mt7621-pcm-raw=m' "$SDK/.config" 2>/dev/null || {
 	make -C "$SDK" defconfig >/dev/null
 }
 make -C "$SDK" package/kmod-slic-mt7621/clean >/dev/null
-if ! make -C "$SDK" package/kmod-slic-mt7621/compile V=s > "$OUT/kmod-build.log" 2>&1; then
+# several jobs: the SDK also packs its own ~160 modules, one per job
+if ! make -C "$SDK" -j"$JOBS" package/kmod-slic-mt7621/compile V=s > "$OUT/kmod-build.log" 2>&1; then
 	grep -E 'error|Error' "$OUT/kmod-build.log" | head -n 20; exit 1
 fi
 for m in kmod-slic-spi-cs1/lib/modules/$KVER/slic_spi_cs1.ko \
@@ -62,7 +66,7 @@ grep -q '^CONFIG_PACKAGE_slic-fxs=m' "$SDK/.config" || {
 	make -C "$SDK" defconfig >/dev/null
 }
 make -C "$SDK" package/slic-fxs/clean >/dev/null
-if ! make -C "$SDK" package/slic-fxs/compile V=s > "$OUT/slic-fxs-build.log" 2>&1; then
+if ! make -C "$SDK" -j"$JOBS" package/slic-fxs/compile V=s > "$OUT/slic-fxs-build.log" 2>&1; then
 	grep -E 'error|Error' "$OUT/slic-fxs-build.log" | head -n 20; exit 1
 fi
 

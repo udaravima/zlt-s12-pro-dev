@@ -11,6 +11,19 @@ Hands-on research on the Tozed **ZLT S12 Pro** LTE router (board name
 These docs record what each part can really do, how it was found, and how to
 reproduce it. Each document has a "How obtained" section with the commands.
 
+## Try it on your own router
+
+You have a ZLT S12 Pro with OpenWrt 25.12.6 or 25.12.7, a PC with podman or docker, and an ordinary
+phone? Then two commands bring the phone jack back to life:
+
+```sh
+sh try-it/make-packages.sh root@192.168.1.1     # builds the packages on your PC, in a container
+sh try-it/install.sh root@192.168.1.1           # checks the router, asks, installs
+```
+
+What you need, what it does and how to undo it: **[try-it/README.md](try-it/README.md)**. The looks for
+the web page install without any building: [luci-theme/README.md](luci-theme/README.md).
+
 ## Highlights
 
 | Topic | Result | Doc |
@@ -65,11 +78,11 @@ reproduce it. Each document has a "How obtained" section with the commands.
 | [coursework](docs/coursework/README.md) | 12-week undergraduate CS curriculum (*CS 442: Applied Embedded Systems, Networking & Real-Time Telephony*) |
 | [debrief](docs/debrief.md) | From-the-beginning briefing |
 
-## Phone port quick start
+## Building without a container
 
-Needs the OpenWrt **SDK (ramips/mt7621) of the exact release your router
-runs**, because the kernel modules must match its kernel. Tested on 25.12.5
-and 25.12.6. No stock firmware
+The short way is [try-it/](try-it/README.md). By hand, it needs the OpenWrt **SDK (ramips/mt7621) of the exact release your router
+runs**, because the kernel modules must match its kernel. Used on 25.12.5
+and 25.12.6; 25.12.7 was only built and installed in an emulator. No stock firmware
 dump is needed: the board's device profile is in `fxs/slicctl/board_profile.c`
 and the rest comes from VP-API's defaults (doc 09 §7.1).
 
