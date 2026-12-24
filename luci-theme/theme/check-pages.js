@@ -70,13 +70,18 @@ const login = async pg => { await pg.goto(B); await pg.fill('#luci_password', 't
 				check('a page: asleep soon after', await asleep(pg, 15000), true); check('a page: draws nothing at rest', await rest(pg), 0);
 				await pg.mouse.move(700, 600); check('a pointer over the page wakes nothing', await F(pg, 'awake'), false); await pg.mouse.move(700, 60); check('over the trees it does', await F(pg, 'awake'), true);
 				check('day/night and Forest on one line', await pg.evaluate(() => { const y = s => { const r = document.querySelector(s).getBoundingClientRect(); return r.top + r.height / 2; }; return Math.abs(y('#daynight') - y('.forestbox')) < 4; }), true); check('a page has no scene to choose', await pg.locator('.forestbox select').count(), 3); check('a page: script errors', pg.errs.join('|'), ''); };
+			// scrolled: the forest stays, the page moves over it, and what lies under a sheet doesn't feel the pointer
+			const scrolled = async () => { const pg = await at(chip); if (await F(pg, 'noChip')) return; await login(pg); await pg.goto(B + 'admin/network/firewall'); await pg.waitForFunction(() => window.FOREST && FOREST.dots > 0 && document.querySelector('.cbi-section select')); await asleep(pg, 15000);
+				await pg.evaluate(() => scrollTo(0, 200)); await pg.waitForTimeout(300); check('scrolled: the page moved, the forest did not', await pg.evaluate(() => scrollY + ' ' + document.querySelector('#forest').getBoundingClientRect().top), '200 0'); check('scrolling wakes nothing', await F(pg, 'awake'), false);
+				const y = await pg.evaluate(() => { for (let y = 5; y < 220; y += 5) if (document.elementFromPoint(700, y)?.closest('.cbi-section') && document.elementFromPoint(700, y + 20)?.closest('.cbi-section')) return y + 10; }); check('a sheet lies over the trees', y > 0, true);
+				await pg.mouse.move(700, y); await pg.waitForTimeout(200); check('a pointer over that sheet wakes nothing', await F(pg, 'awake'), false); await pg.evaluate(() => scrollTo(0, 0)); await pg.waitForTimeout(200); await pg.mouse.move(700, 40); check('back at the top it does', await F(pg, 'awake'), true); check('scrolled: script errors', pg.errs.join('|'), ''); };
 			const plain = async () => { const pg = await at(b); check('no graphics chip: the still picture', await F(pg, 'level') + ' ' + await F(pg, 'noChip'), 'picture true'); check('it sleeps by itself', await asleep(pg, 15000), true); check('and draws nothing', await rest(pg), 0);
 				const n = await F(pg, 'pictures'); await pg.evaluate(() => polarbearMode('day')); await pg.waitForFunction(n => FOREST.pictures > n, n, { timeout: 5000 }); check('day comes at once', true, true); };
 			const calm = async () => { const pg = await at(chip, { reducedMotion: 'reduce' }); check('"reduce motion": asleep without waiting', await asleep(pg, 10000), true); };
 			// first seen long after it was opened (a tab in the background, a slow line): the forest must still come up whole
 			const late = async () => { const pg = await open(chip, { colorScheme: 'dark' }); await pg.route(/forest\.js/, async r => { await new Promise(f => setTimeout(f, 21500)); await r.continue(); }); await pg.goto(B, { waitUntil: 'commit' }); await pg.waitForFunction(() => window.FOREST && FOREST.dots > 0, null, { timeout: 40000 });
 				if (await F(pg, 'noChip')) return; await pg.waitForTimeout(6500); const before = (await light(pg))[1]; await pg.mouse.move(60, 60); await pg.waitForTimeout(5500); const after = (await light(pg))[1]; check('opened late: the whole forest is there without a touch', before > after * .9 || `${before} of ${after}`, true); };
-			await Promise.all([signin(), inside(), plain(), calm(), late()]); await chip.close();
+			await Promise.all([signin(), inside(), scrolled(), plain(), calm(), late()]); await chip.close();
 		};
 		const half = Math.ceil(pages.length / 2);
 		const talk = async () => {

@@ -91,7 +91,9 @@ An empty page takes 4 % in the same measurement. By itself it picks a level that
 
 Tested in Chrome, on OpenWrt 25.12.6: 19 LuCI pages in each look, by day, by night and at phone size, plus installing, switching and going back.
 
-Not tested yet: Firefox, Safari, a real phone, battery use, other OpenWrt versions, and the pages of most add-ons. If you try one of these, please open an issue and say how it went, also if it simply worked.
+Black Forest also runs smoothly on one recent top phone.
+
+Not tested yet: Firefox, Safari, ordinary and older phones, battery use, other OpenWrt versions, and the pages of most add-ons. If you try one of these, please open an issue and say how it went, also if it simply worked.
 
 ## For developers
 
