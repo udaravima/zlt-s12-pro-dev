@@ -288,7 +288,7 @@ input[type="range"] { accent-color: var(--sun); }
 .modal { background: var(--floe); color: var(--ink); border: 0; border-radius: var(--big); box-shadow: 0 24px 70px var(--shade); padding: 24px 26px; max-width: 640px; line-height: 1.5; }
 .modal.cbi-modal { max-width: 900px; } .modal > * { line-height: 1.5; margin-bottom: 14px; } .modal > h4:first-child, .modal > h3:first-child { font-size: 1.3rem; font-weight: 750; letter-spacing: -.01em; border: 0; padding: 0; }
 .modal .button-row, .modal .right { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 18px 0 0; }
-.cbi-tooltip { background: var(--strong); color: var(--on-strong); border: 0; border-radius: 8px; padding: 7px 11px; box-shadow: 0 8px 24px var(--shade); line-height: 1.45; }
+.cbi-tooltip { top: 0; background: var(--strong); color: var(--on-strong); border: 0; border-radius: 8px; padding: 7px 11px; box-shadow: 0 8px 24px var(--shade); line-height: 1.45; }
 .cbi-tooltip.error { background: var(--bad); color: var(--floe); }
 .uci-change-list { background: var(--melt); border: 0; border-radius: 8px; } .uci-change-list del, .uci-change-list ins, .uci-change-list var { border-radius: 5px; }
 .uci-dialog .cbi-section { background: none; padding: 0; }
