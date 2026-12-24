@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+		<meta charset="utf-8">
+		<title>Black Forest: demo of a look for LuCI</title>
+		<script>
+			/* before the first paint: the choice made in the menu, or else the device's setting */
+			(function() {
+				var root = document.documentElement, media = matchMedia('(prefers-color-scheme: dark)');
+				window.polarbearMode = function(set) {
+					try { if (set) localStorage.setItem('polarbear.mode', set); var m = localStorage.getItem('polarbear.mode'); } catch (e) { }
+					m = m || 'auto';
+					root.setAttribute('data-darkmode', m == 'night' || (m == 'auto' && media.matches));
+					return m;
+				};
+				media.addEventListener('change', function() { polarbearMode(); });
+				polarbearMode();
+			})();
+		</script>
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<meta name="darkreader-lock">
+		<link rel="preload" href="../luci-static/polarbear/SchibstedGrotesk.woff2" as="font" type="font/woff2" crossorigin="">
+		<link rel="stylesheet" href="../luci-static/blackforest/cascade.css">
+		<link rel="icon" href="../luci-static/polarbear/logo.svg" sizes="any">
+		<script defer="" src="../luci-static/blackforest/forest.js"></script>
+		
+		
+	<script defer="" src="../demo.js"></script></head>
+
+	<body class="lang_en " data-page="">
+
+
+
+<div class="signin">
+	<form method="get" action="overview.html">
+		<h1>router</h1>
+<p>Example home</p>		<label for="luci_username">Username</label>
+		<input id="luci_username" type="text" autocomplete="username" autocapitalize="none" value="root">
+		<label for="luci_password">Password</label>
+		<input id="luci_password" type="password" autocomplete="current-password" placeholder=" " autofocus="" value="">
+		<button class="btn cbi-button-positive important">Log in</button>
+	</form>
+	<svg class="bear" viewBox="0 0 760 330" aria-hidden="true">
+		<path class="edge" d="M0 330C60 268 120 214 196 176c-22-28-24-72 6-94 32-24 76-10 92 22 28-8 56-12 86-12s58 4 86 12c16-32 60-46 92-22 30 22 28 66 6 94 76 38 136 92 196 154z"></path>
+		<path class="coat" d="M8 334C70 274 126 222 206 182c-26-28-26-70 0-90 30-22 68-8 82 24 28-10 60-14 92-14s64 4 92 14c14-32 52-46 82-24 26 20 26 62 0 90 80 40 136 92 198 152z"></path>
+		<circle class="dot eye" cx="316" cy="190" r="11"></circle><circle class="dot eye" cx="444" cy="190" r="11"></circle>
+		<path class="muzzle" d="M296 262c14-26 46-42 84-42s70 16 84 42"></path><path class="dot" d="M380 290c-9 0-31-15-31-30 0-13 14-20 31-20s31 7 31 20c0 15-22 30-31 30z"></path><path class="muzzle" d="M380 292v18"></path>
+	</svg>
+</div>
+
+
+
+	
+
+
+
+</body></html>

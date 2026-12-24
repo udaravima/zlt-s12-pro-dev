@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+		<meta charset="utf-8">
+		<title>Black Forest: demo of a look for LuCI</title>
+		<script>
+			/* before the first paint: the choice made in the menu, or else the device's setting */
+			(function() {
+				var root = document.documentElement, media = matchMedia('(prefers-color-scheme: dark)');
+				window.polarbearMode = function(set) {
+					try { if (set) localStorage.setItem('polarbear.mode', set); var m = localStorage.getItem('polarbear.mode'); } catch (e) { }
+					m = m || 'auto';
+					root.setAttribute('data-darkmode', m == 'night' || (m == 'auto' && media.matches));
+					return m;
+				};
+				media.addEventListener('change', function() { polarbearMode(); });
+				polarbearMode();
+			})();
+		</script>
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<meta name="darkreader-lock">
+		<link rel="preload" href="../luci-static/polarbear/SchibstedGrotesk.woff2" as="font" type="font/woff2" crossorigin="">
+		<link rel="stylesheet" href="../luci-static/blackforest/cascade.css">
+		<link rel="icon" href="../luci-static/polarbear/logo.svg" sizes="any">
+		<script defer="" src="../luci-static/blackforest/forest.js"></script>
+		
+		
+	<script defer="" src="../demo.js"></script></head>
+
+	<body class="lang_en " data-page="admin-status-overview">
+		<header class="rail">
+			<div class="brandrow">
+				<a class="home" href="overview.html">
+					<svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path class="coat" d="M20 6c3 0 5.600.4 8 1.300C29.500 4.200 34 3 36.600 5.800c2.400 2.600 1.700 6.300-.6 8.200C37.300 16.500 38 19.300 38 22c0 9-8 15-18 15S2 31 2 22c0-2.700.7-5.500 2-8C1.700 12.100 1 8.400 3.400 5.800 6 3 10.500 4.200 12 7.300 14.400 6.400 17 6 20 6z"></path><circle class="dot" cx="12.500" cy="19" r="2.300"></circle><circle class="dot" cx="27.500" cy="19" r="2.300"></circle><path class="dot" d="M20 30.500c-1.500 0-4.800-2.300-4.800-4.600 0-2 2.200-3.100 4.800-3.100s4.800 1.100 4.800 3.100c0 2.300-3.300 4.600-4.800 4.600z"></path></svg>
+					<span class="names"><b>router</b><span>Example home</span></span>
+				</a>
+				<button type="button" class="btn" id="menubutton" aria-expanded="false" aria-controls="topmenu">Menu</button>
+			</div>
+			<nav id="topmenu" aria-label="Menu"><details open=""><summary>Status</summary><ul><li><a href="overview.html" aria-current="page">Overview</a></li><li><a href="#">Routing</a></li><li><a href="#">Firewall</a></li><li><a href="#">System Log</a></li><li><a href="#">Processes</a></li><li><a href="#">Realtime Graphs</a></li></ul></details><details><summary>System</summary><ul><li><a href="system.html">System</a></li><li><a href="#">Administration</a></li><li><a href="#">Software</a></li><li><a href="#">Startup</a></li><li><a href="#">Scheduled Tasks</a></li><li><a href="#">Attended Sysupgrade</a></li><li><a href="#">LED Configuration</a></li><li><a href="#">Backup / Flash Firmware</a></li><li><a href="#">Reboot</a></li></ul></details><details><summary>Network</summary><ul><li><a href="#">Interfaces</a></li><li><a href="#">Routing</a></li><li><a href="#">DHCP</a></li><li><a href="#">DNS</a></li><li><a href="#">Diagnostics</a></li><li><a href="firewall.html">Firewall</a></li></ul></details><a class="single" href="index.html">Log out</a></nav>
+			<ul id="links" data-links="wan=Fibre
+wwan=4G"><li class="used">Fibre in use</li><li class="ready">4G ready</li></ul>
+		</header>
+
+		<main>
+		<div id="indicators"></div>
+
+		<div id="maincontent" class="container">
+
+
+			<noscript>
+				<div class="alert-message warning">
+					<h4>JavaScript required!</h4>
+					<p>You must enable JavaScript in your browser or LuCI will not work properly.</p>
+				</div>
+			</noscript>
+
+			<div id="tabmenu" style="display:none"></div>
+
+
+
+<h2 name="content">Status</h2>
+
+<div id="view"><div class="cbi-section fade-in" style=""><div class="cbi-title"><h3 style="display: flex; justify-content: space-between">System<span class="label" style="display: flex; align-items: center; justify-content: center; min-width: 4em" data-style="inactive" data-indicator="poll-status" data-clickable="true">Hide</span></h3></div><div><table class="table"><tr class="tr"><td class="td left" width="33%">Hostname</td><td class="td left">router</td></tr><tr class="tr"><td class="td left" width="33%">Model</td><td class="td left">Example router</td></tr><tr class="tr"><td class="td left" width="33%">Architecture</td><td class="td left">MediaTek MT7621 ver:1 eco:3</td></tr><tr class="tr"><td class="td left" width="33%">Target Platform</td><td class="td left">ramips/mt7621</td></tr><tr class="tr"><td class="td left" width="33%">Firmware Version</td><td class="td left">OpenWrt 25.12.6 r33311-981c978eff / LuCI (HEAD detached at 75a306df) branch 26.288.56989~75a306d</td></tr><tr class="tr"><td class="td left" width="33%">Kernel Version</td><td class="td left">6.12.90</td></tr><tr class="tr"><td class="td left" width="33%">Local Time</td><td class="td left">24 Dec 2026, 18:00:00</td></tr><tr class="tr"><td class="td left" width="33%">Uptime</td><td class="td left">6d 3h 12m 5s</td></tr><tr class="tr"><td class="td left" width="33%">Load Average</td><td class="td left">0.21, 0.18, 0.15</td></tr></table></div></div><div class="cbi-section" style="display: none"><div class="cbi-title"><h3 style="display: flex; justify-content: space-between">-<span class="label" style="display: flex; align-items: center; justify-content: center; min-width: 4em" data-style="inactive" data-indicator="poll-status" data-clickable="true">Hide</span></h3></div><div></div></div><div class="cbi-section fade-in" style=""><div class="cbi-title"><h3 style="display: flex; justify-content: space-between">Memory<span class="label" style="display: flex; align-items: center; justify-content: center; min-width: 4em" data-style="inactive" data-indicator="poll-status" data-clickable="true">Hide</span></h3></div><div><table class="table"><tr class="tr"><td class="td left" width="33%">Total Available</td><td class="td left"><div class="cbi-progressbar" title="113.00 MiB / 248.00 MiB (46%)"><div style="width: 46%;"></div></div></td></tr><tr class="tr"><td class="td left" width="33%">Used</td><td class="td left"><div class="cbi-progressbar" title="128.00 MiB / 248.00 MiB (52%)"><div style="width: 52%;"></div></div></td></tr><tr class="tr"><td class="td left" width="33%">Buffered</td><td class="td left"><div class="cbi-progressbar" title="1.00 MiB / 248.00 MiB (0%)"><div style="width: 0%;"></div></div></td></tr><tr class="tr"><td class="td left" width="33%">Cached</td><td class="td left"><div class="cbi-progressbar" title="41.00 MiB / 248.00 MiB (17%)"><div style="width: 17%;"></div></div></td></tr></table></div></div><div class="cbi-section fade-in" style=""><div class="cbi-title"><h3 style="display: flex; justify-content: space-between">Storage<span class="label" style="display: flex; align-items: center; justify-content: center; min-width: 4em" data-style="inactive" data-indicator="poll-status" data-clickable="true">Hide</span></h3></div><div><table class="table"><tr class="tr"><td class="td left" width="33%">Disk space</td><td class="td left"><div class="cbi-progressbar" title="21.00 MiB / 96.00 MiB (22%)"><div style="width: 22%;"></div></div></td></tr><tr class="tr"><td class="td left" width="33%">Temp space</td><td class="td left"><div class="cbi-progressbar" title="2.00 MiB / 124.00 MiB (2%)"><div style="width: 2%;"></div></div></td></tr></table></div></div><div class="cbi-section fade-in" style=""><div class="cbi-title"><h3 style="display: flex; justify-content: space-between">Port status<span class="label" style="display: flex; align-items: center; justify-content: center; min-width: 4em" data-style="inactive" data-indicator="poll-status" data-clickable="true">Hide</span></h3></div><div><div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(70px, 1fr));margin-bottom:1em"><div class="ifacebox" style="margin:.25em;min-width:70px;max-width:100px"><div class="ifacebox-head" style="font-weight:bold">eth0</div><div class="ifacebox-body"><img src="../luci-static/resources/icons/port_down.svg"><br>no link</div><div class="ifacebox-head cbi-tooltip-container" style="display:flex"><div class="zonebadge" style="cursor:help;flex:1;height:3px;opacity:0.25;--zone-color-rgb:144, 240, 144; background-color:rgb(var(--zone-color-rgb))"></div></div><div class="ifacebox-body"><div class="cbi-tooltip-container" style="text-align:left;font-size:80%">▲ 0 B<br>▼ 0 B</div></div></div></div></div></div><div class="cbi-section fade-in" style=""><div class="cbi-title"><h3 style="display: flex; justify-content: space-between">Network<span class="label" style="display: flex; align-items: center; justify-content: center; min-width: 4em" data-style="inactive" data-indicator="poll-status" data-clickable="true">Hide</span></h3></div><div><div class="network-status-table"></div><table class="table"></table></div></div><div class="cbi-section fade-in" style=""><div class="cbi-title"><h3 style="display: flex; justify-content: space-between">DHCP Leases<span class="label" style="display: flex; align-items: center; justify-content: center; min-width: 4em" data-style="inactive" data-indicator="poll-status" data-clickable="true">Hide</span></h3></div><div><em>No active leases found</em></div></div><div class="cbi-section" style="display: none"><div class="cbi-title"><h3 style="display: flex; justify-content: space-between">DSL<span class="label" style="display: flex; align-items: center; justify-content: center; min-width: 4em" data-style="inactive" data-indicator="poll-status" data-clickable="true">Hide</span></h3></div><div></div></div><div class="cbi-section" style="display: none"><div class="cbi-title"><h3 style="display: flex; justify-content: space-between">Wireless<span class="label" style="display: flex; align-items: center; justify-content: center; min-width: 4em" data-style="inactive" data-indicator="poll-status" data-clickable="true">Hide</span></h3></div><div></div></div></div>
+
+
+
+<div class="includes fade-in" style="">
+</div>
+
+
+
+
+
+		</div>
+		<footer>
+			<span>
+				Powered by
+				<a href="https://github.com/openwrt/luci" target="_blank" rel="noreferrer">
+					LuCI (HEAD detached at 75a306df) branch (26.288.56989~75a306d)</a>
+				/
+				<a href="https://openwrt.org/" target="_blank" rel="noreferrer">
+					OpenWrt 25.12.6 (r33311-981c978eff)</a>
+			</span>
+			<ul class="breadcrumb" id="modemenu" style="display:none"><li class="active"><a href="#">Administration</a></li></ul>
+			<span id="daynight" role="group" aria-label="Colours"></span>
+		</footer>
+		</main>
+		
+	
+
+
+
+</body></html>
