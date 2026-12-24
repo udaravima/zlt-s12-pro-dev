@@ -14,16 +14,17 @@ need the internet. A phone call doesn't. So you ring the house, and the house an
 > (7 to 20 characters: at least 7 digits, and a `+` only in front; up to 16 numbers):
 > `uci add_list mobiletrunk.main.direct_allow=0700000001; uci commit mobiletrunk`
 
-**Status on 2026-12-24: built and tested on a PC. It is not installed on the router.** It gets
-installed when the owner says so (§4). Until then, ringing the house and pressing `880` doesn't open
-a menu.
+**Status on 2026-12-24: on the router, switched on, and used from a mobile phone over 4G.** You can
+ring, enter your PIN and hear the status. The restart by phone is built but was never tried for real.
 
-What has not been tried, so don't count on it yet:
-
-- The menu has **never been called over 4G**. Three keys in a row (`1 0 0`, dialling an extension)
-  did arrive in live calls. The new rule for **long** key presses is unproven, so a held key may
-  count twice and make a PIN wrong.
-- No restart has ever been asked for by phone on the real router, and no second caller has been tried.
+| Proven on the router (2026-12-24, calls over 4G) | Not proven yet, so don't count on it |
+|---|---|
+| The caller is known by their number; the right PIN opens the menu the first time | **A modem restart asked for by phone**, with its mail and the result by voice. Only tests on a PC |
+| A wrong PIN is refused, and the right one still works in the same call | The lock after 5 wrong PINs, and its mail |
+| The status is spoken and easy to understand | A held key: it may count twice and make a PIN wrong |
+| Calls to the house phone (`1 0 0`) still work with the menu on | `880`, PIN and `#` typed in one go, without waiting for the voice |
+| The history has every visit, right and wrong | A call from a phone that isn't on the list |
+| The owner searched the logs, the call records and the settings for their PIN: it's in none of them | Two callers at once, and the menu from a SIP phone at home |
 
 ## 1. How to use it (for the family)
 
@@ -117,7 +118,10 @@ doc 23 §4) doesn't stop a restart by phone.
 
 ## 4. Setting it up (owner)
 
-### 4.1 Installing (not done yet)
+### 4.1 Installing
+
+Done on the router on 2026-12-24 for the first three parts. The repair in the fourth was copied in by
+hand; its package isn't installed. For a rebuild, or another router:
 
 Four parts change. House messaging isn't published. **Install the package and
 modem recovery together:** without modem recovery the voice says nothing about a restart that worked, and the history can say
@@ -128,7 +132,7 @@ modem recovery together:** without modem recovery the voice says nothing about a
 | Package `mobiletrunk` 2026.12.24-r1 | the menu program, its voice, number 880 | build with `sh trunk/build.sh`, then doc 15 step 6d (`apk add`, then `trunk-setup apply`) |
 | House messaging (not published) | without the new `house-notify` the voice can't read the status; also the settings box | not in this copy |
 | Modem recovery (`scripts/modemrecovery/`) | writes the restart's result, which the voice reads | `/usr/bin/scp -O -r scripts/modemrecovery root@<router>:/root/` then `/usr/bin/ssh root@<router> 'sh /root/modemrecovery/install.sh apply'` |
-| `slic-fxs` 2026.10.11-r8 (**not built yet**), then `slic-asterisk-setup` | repairs how SIP phones dial numbers without `#` (§4.4) | doc 15 steps 5 and 6 |
+| `slic-fxs` 2026.10.11-r8, then `slic-asterisk-setup` | repairs how SIP phones dial numbers without `#` (§4.4) | doc 15 steps 5 and 6 |
 
 Run `trunk-setup apply` **with no call active**: it restarts `mobiled` and `trunkd`.
 
@@ -175,10 +179,11 @@ on (doc 12 §7.1).
 
 ### 4.4 The `#` repair
 
-On the router today, one dialplan rule cuts the last digit off **any** number a SIP phone sends
-without `#`: `880` arrives as `88`, and short emergency numbers arrive cut too. So **end numbers
-with `#` on SIP phones** until the repair is installed. From `slic-fxs` 2026.10.11-r8 on (after
-`slic-asterisk-setup` has run), no `#` is needed. The router's own phone isn't affected.
+Up to `slic-fxs` 2026.10.11-r7, one dialplan rule cut the last digit off **any** number a SIP phone
+sent without `#`: `880` arrived as `88`, and short emergency numbers arrived cut too. The router's
+dialplan was repaired on 2026-12-24, so numbers work with or without `#`. That was read in the running
+dialplan; no call from a SIP phone has tried it yet. A rebuilt router needs r8 (then run
+`slic-asterisk-setup`), or the fault is back. The router's own phone was never affected.
 
 ### 4.5 Turning it off
 

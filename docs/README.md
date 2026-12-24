@@ -49,17 +49,17 @@ The project outgrew its original goal. Timeline of scope:
    day (doc 23).
 17. **Call your house** — ring the SIM number, press 880 and a PIN, hear how
    the house is doing and restart the modem (doc 27, code in `trunk/housecall/`).
-   Built and tested on the PC, **not installed on the router yet**.
+   Live since 2026-12-24; the restart by phone hasn't been tried for real.
 
-## Current state: call your house (2026-12-24, built, not installed)
+## Current state: call your house (2026-12-24, live)
 
-- The menu, its voice, its settings box and its tests exist in the code. Nothing
-  of the menu is on the router.
-- Not tried: the menu over 4G, a restart asked for by phone, a second caller.
-  Long key presses over 4G are unproven.
-- To install: doc 27 §4.1. **Before any OpenWrt upgrade:** doc 27 §5.2.
-- SIP phones must end numbers with `#` until `slic-fxs` r8 is on the router
-  (doc 22 §3).
+- The menu is on the router and switched on. Over 4G it knew the caller, refused
+  a wrong PIN, took the right one and spoke the status.
+- Not tried: a restart asked for by phone, a second caller, a caller who isn't on
+  the list. Long key presses over 4G are unproven. The full list: doc 27, top.
+- **Before any OpenWrt upgrade:** doc 27 §5.2.
+- SIP phones no longer need `#` after a number: the dialplan was repaired by hand.
+  A rebuilt router needs `slic-fxs` r8 for that (doc 22 §3).
 
 ## Current state: modem recovery and LTE (2026-12-22, live)
 
@@ -79,7 +79,7 @@ The project outgrew its original goal. Timeline of scope:
   comes, check that line first (doc 23 §7).
 - **Still open:** a text *sent* from the router can cut the LTE session for up to 10 minutes
   (doc 23 §9). Restarting the modem needs a router shell; there is no SMS command or LuCI
-  button. *Update 2026-12-24:* a restart by phone is built, not installed (doc 27).
+  button. *Update 2026-12-24:* a restart by phone is installed, but was never tried for real (doc 27).
 
 ## Current state: mobile line (2026-12-17, live)
 

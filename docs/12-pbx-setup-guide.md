@@ -587,7 +587,7 @@ After each, `logread -e slicctl | tail` should end with `0 frames dropped`.
 | Softphone doesn't ring on incoming calls | app asleep (mobile), PC firewall | keep the app open; §5.2 |
 | One-way audio between softphone and handset | the device sends to a wrong address (STUN on) | turn STUN/ICE off |
 | Extension 800: call drops after ~2 s | your app isn't sending audio continuously | send silence frames every 20 ms (doc 11 §8.1) |
-| Softphone: number ending in `#` rejected | (fixed 2026-10-11) softphones send `#` as part of the number | `[from-lan]` drops a trailing `#`. The first rule for that (`_X.#`) also cut the last digit off numbers **without** `#`; repaired in `slic-fxs` 2026.10.11-r8 (2026-12-24, not installed yet): until then end every number with `#` |
+| Softphone: number ending in `#` rejected | (fixed 2026-10-11) softphones send `#` as part of the number | `[from-lan]` drops a trailing `#`. The first rule for that (`_X.#`) also cut the last digit off numbers **without** `#`; repaired in `slic-fxs` 2026.10.11-r8 and, by hand, in the router's dialplan (2026-12-24). With an older package end every number with `#` |
 | Call history (`Master.csv`) empty, or times 5:30 h off | no CDR backend installed; no zone file | doc 13 §3.3: `apk add asterisk-cdr-csv zoneinfo-asia` |
 | Log: "no local system nameservers" | harmless | — |
 | Log: "The canary is no more" | harmless: Asterisk lowered its priority | — |

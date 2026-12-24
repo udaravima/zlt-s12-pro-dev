@@ -94,6 +94,9 @@ These are the boundaries other code depends on. Change them deliberately.
 
 ### 3.1 Control FIFO `/var/run/slic.ctl` (write-only, text, one command per line)
 
+**Never read it.** A search like `grep -r … /var/run` opens it, hangs, and can swallow a ring command
+meant for the phone. Search ordinary files only: `find /var/run -type f -exec grep … {} +`.
+
 | Command | Effect | Accepted when |
 |---|---|---|
 | `ring SECS [NUMBER [NAME]]` | ring for SECS (default 30) with 2 s on / 4 s off; with a number, send caller ID | on-hook |

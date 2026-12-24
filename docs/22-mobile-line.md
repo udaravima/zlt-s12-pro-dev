@@ -22,7 +22,7 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
 | Outgoing call during a fibre outage (on LTE) | Refused with "I'm sorry. All circuits are busy now." (`REFUSED (outage)`); emergency numbers exempt. | Automatic (WAN watch) |
 | Both fibre and LTE down | Outgoing calls allowed again (no backup data session left to protect). | Automatic |
 | Emergency numbers (`119`, `110`, `1990`, `112`) | Always dialled even when paused or during a fibre outage, unless a mobile call is already in progress (busy). From a SIP phone, see the `#` note in §3. | UCI `mobiletrunk.main.emergency` |
-| A listed person dials `880` | The house menu: status by voice, and a modem restart (doc 27). **Not installed yet.** | House → Settings → Call your house |
+| A listed person dials `880` | The house menu: status by voice, and a modem restart, which was never tried for real (doc 27) | House → Settings → Call your house |
 
 ## 2. Ringing
 
@@ -54,10 +54,10 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
   when the trunk is paused or during a fibre outage), unless a mobile call is
   already up, in which case you hear busy.
 
-> **SIP phones, `#` (found 2026-12-24):** the dialplan rule on the router cuts the last digit off a
-> number sent without `#`, so from a SIP phone **end every number with `#`**, emergency numbers
-> included. From `slic-fxs` 2026.10.11-r8 on (not installed yet) no `#` is needed. The house phone
-> (`100`) isn't affected.
+> **SIP phones, `#` (found and repaired 2026-12-24):** up to `slic-fxs` 2026.10.11-r7 a dialplan rule
+> cut the last digit off a number sent without `#`, emergency numbers included. The router's dialplan
+> is repaired, so no `#` is needed. No call from a SIP phone has tried it yet. A rebuilt router needs
+> r8, or the fault is back. The house phone (`100`) was never affected.
 
 > **Emergency caveat:** A real emergency call has never been placed in testing. Routing was proven only up to the modem command (dry run).
 
@@ -83,7 +83,7 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
     before bridging). Strict toll-fraud isolation: `[house]` is never dialed, so
     an external caller can never dial back out.
     Callers not on the allow-list ring normally without being answered.
-- **The house menu, `880`** (from `mobiletrunk` 2026.12.24-r1, **not installed yet**): a listed
+- **The house menu, `880`** (from `mobiletrunk` 2026.12.24-r1): a listed
   family number can press `880` at the prompt, and a SIP phone can dial it. When the menu is off,
   nobody has a PIN, or its program is gone or stuck, `880` rings the house phone. Everything else:
   doc 27.
@@ -146,11 +146,11 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
   - `housecall` (router): the house menu on `880`; takes the call from Asterisk
     over AudioSocket on `127.0.0.1:4583` (doc 27). While the menu is open it
     renews a small "ready" file every 4 s.
-- **Keys pressed while `880` is still being connected** (from 2026.12.24-r1, not installed yet) are kept and passed on
+- **Keys pressed while `880` is still being connected** (from 2026.12.24-r1) are kept and passed on
   once it answers (up to 9 keys, for any `8XX`), so a PIN typed straight after
   `880` doesn't lose its first digits.
 - **The 4G re-dial after a call** (30 s later, if 4G is down) is skipped while
-  a modem restart is running (from 2026.12.24-r1, not installed yet).
+  a modem restart is running (from 2026.12.24-r1).
 - **LTE watchdog pause:** `mobiled` touches `/tmp/mobile-call` (`MOBILED_FLAG`)
   for the duration of each call; `/usr/sbin/lte-standby` checks
   `MOBILE_CALL_FLAG` (default `/tmp/mobile-call`, ignoring flags older than 2 h)
