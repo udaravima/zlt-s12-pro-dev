@@ -1,10 +1,18 @@
-# Three looks for LuCI
+# Four looks for LuCI
 
 They work on any router with OpenWrt 25.12, not only on the ZLT S12 Pro that the rest of this project is about.
 
-LuCI is the web page you use to set up an OpenWrt router. These three looks change how it appears, and nothing about how it works: same menus, same pages, same settings.
+LuCI is the web page you use to set up an OpenWrt router. These four looks change how it appears, and nothing about how it works: same menus, same pages, same settings.
 
 **[Try them in your browser](https://udaravima.github.io/zlt-s12-pro-dev/)**: real LuCI pages, frozen, with no router behind them.
+
+### Village
+
+![A polar bear asleep on a rope bed under a tree, with a lantern, a village and the Milky Way behind, and the sign-in form at the left](pictures/village.jpg)
+
+A bear asleep under a tree, and a village behind the field. At night there are the Milky Way, a lantern and fireflies; by day it is early in the morning.
+
+Touch the bear and it opens an eye. The lantern goes out, the tree drops leaves, a window goes dark, and the sky has a shooting star, or birds in the morning. All of it is painted by code; there is no picture file. The *Village* button turns the fireflies off or lowers the quality.
 
 ### Black Forest
 
@@ -28,11 +36,11 @@ The real night sky, turned to where it is at this moment. Drag it like a star wh
 
 The quiet one: white fur on sea ice by day, dark water by night. The bear shuts its eyes while you type your password.
 
-All three have a day and a night version, and a menu that folds away on a phone. [Black Forest](pictures/blackforest-overview.jpg), [Polaris](pictures/polaris-overview.jpg) and [polarbear](pictures/polarbear-overview.jpg) on an ordinary page.
+All four have a day and a night version, and a menu that folds away on a phone. [Village](pictures/village-overview.jpg), [Black Forest](pictures/blackforest-overview.jpg), [Polaris](pictures/polaris-overview.jpg) and [polarbear](pictures/polarbear-overview.jpg) on an ordinary page.
 
 ## Install
 
-You need OpenWrt 25.12 with LuCI, its standard Bootstrap theme, and about 550 KB of free space. Sign in to the router with SSH, then:
+You need OpenWrt 25.12 with LuCI, its standard Bootstrap theme, and about 750 KB of free space. Sign in to the router with SSH, then:
 
 ```sh
 cd /root
@@ -43,14 +51,14 @@ sh zlt-s12-pro-dev-main/luci-theme/theme/install.sh apply
 
 The download is the whole project, a few MB in the router's memory; only the looks are unpacked.
 
-This installs all three and switches to polarbear. The installer asks LuCI for its sign-in page before and after. If the page doesn't come up with the new look, it switches back by itself.
+This installs all four and switches to polarbear. The installer asks LuCI for its sign-in page before and after. If the page doesn't come up with the new look, it switches back by itself.
 
 The address starts with `codeload` on purpose. GitHub's usual download link answers with a redirect, and the `wget` in a fresh OpenWrt 25.12.6 hangs on it.
 
 **Change the look:** in LuCI, open *System*, *System*, *Language and Style* and pick a *Design*. Or:
 
 ```sh
-sh /root/zlt-s12-pro-dev-main/luci-theme/theme/install.sh apply --look blackforest    # or polaris, polarbear
+sh /root/zlt-s12-pro-dev-main/luci-theme/theme/install.sh apply --look village    # or blackforest, polaris, polarbear
 ```
 
 **Show your network's name and your internet links** in the menu, best link first. `wan` and `wwan` are the names under *Network*, *Interfaces*:
@@ -73,11 +81,11 @@ uci set luci.main.mediaurlbase=/luci-static/bootstrap; uci commit luci
 
 ## What it changes on the router
 
-- It adds its own files in `/www/luci-static` and `/usr/share/ucode/luci/template/themes`, about 270 KB. Bootstrap isn't touched: the looks load its stylesheet underneath their own.
-- It adds the three looks to `/etc/config/luci`, after saving a copy in `/root/backups`.
+- It adds its own files in `/www/luci-static` and `/usr/share/ucode/luci/template/themes`, about 350 KB. Bootstrap isn't touched: the looks load its stylesheet underneath their own.
+- It adds the four looks to `/etc/config/luci`, after saving a copy in `/root/backups`.
 - It lists its files in `/etc/sysupgrade.conf`, so they survive an upgrade that keeps your settings.
 
-Nothing is loaded from the internet while you use it. The font, the stars and the forest all come from your router.
+Nothing is loaded from the internet while you use it. The font, the stars, the forest and the village all come from your router.
 
 ## What it costs
 
@@ -93,11 +101,15 @@ A few dots come first and the rest fills in, so a page doesn't wait for the fore
 
 An empty page takes 4 % in the same measurement. By itself it picks a level that suits the device, and the *Forest* button lets you choose. Without a graphics chip it shows a still picture. The fireflies and the ring add about 5 % to the graphics chip's time per picture; the table was measured without them. "Reduce motion" in your device's settings stops the wind, the fireflies and the ring.
 
+**Village** draws 30 pictures a second while something moves, and nothing at all 5 seconds after your last touch (about 23 on the sign-in page). On the same laptop the strip on ordinary pages is there after 0.3 seconds and the full sign-in page after about 1. With "reduce motion", or without a graphics chip, it is one still picture.
+
 ## Tested, and not tested
 
 Tested in Chrome, on OpenWrt 25.12.6: 19 LuCI pages in each look, by day, by night and at phone size, plus installing, switching and going back.
 
 Black Forest also runs smoothly on one recent top phone. That was before the fireflies and the ring.
+
+Village is new: it has only been tried in Chrome on one laptop and in phone-sized windows, not yet on a real phone.
 
 Not tested yet: Firefox, Safari, ordinary and older phones, battery use, other OpenWrt versions, and the pages of most add-ons. If you try one of these, please open an issue and say how it went, also if it simply worked.
 
@@ -107,7 +119,7 @@ All of this runs on your PC, from this folder, and needs podman. The page tests 
 
 ```sh
 sh theme/test-install.sh                          # install, switch, go back, in a throwaway OpenWrt
-LOOK=blackforest node theme/check-pages.js        # real LuCI pages; LOOK=polaris, or leave it out for polarbear
+LOOK=village node theme/check-pages.js            # real LuCI pages; or blackforest, polaris, polarbear. One at a time: it can need 5 GB of memory
 node tools/make-demo.js                           # make demo/ again
 node tools/check-demo.js                          # try the demo as a visitor would
 ```

@@ -1,0 +1,42 @@
+/* Village, the fourth look: a rope bed under a tree, a polar bear asleep on it, a village behind the field.
+ *
+ * Night is moonlight and one lantern, day is the same place early in the morning. The lantern's colour marks where you are and what to
+ * press. The page frame, the strip at the top and the box with the choices are Black Forest's; here are only the colours
+ * and what is different. village.js draws, paint.js paints. */
+@import url("../blackforest/cascade.css");
+
+:root {
+	--water: #dfe7f0; --floe: #fafbfd; --melt: #e6ecf4; --ink: #17243c; --lead: #4a5a78; --line: #c8d2e0;
+	--sun: #a5480c; --on-sun: #fff; --ok: #1d6b46; --bad: #a32d1c;
+	--strong: #a5480c; --on-strong: #fff; --coat: #fbfcfe; --coat-edge: #e6ecf4; --shade: rgba(23, 36, 60, .5);
+	--background-color-h: 216; --background-color-s: 30%; --background-color-l: 98%;
+	--text-color-h: 219; --text-color-s: 45%; --text-color-l: 16%;
+	--border-color-h: 215; --border-color-s: 28%; --border-color-l: 100%;
+}
+:root[data-darkmode="true"] {
+	--water: #070d22; --floe: #111b3a; --melt: #1d2b56; --ink: #f0f2fb; --lead: #b0bbdb; --line: #2c3c6c;
+	--sun: #ffc37a; --on-sun: #2a1700; --ok: #8fd3a4; --bad: #ff9a8a;
+	--strong: #ffc37a; --on-strong: #2a1700; --coat: #f0f2fb; --coat-edge: #1d2b56; --shade: rgba(3, 6, 20, .72);
+	--background-color-h: 225; --background-color-s: 55%; --background-color-l: 15%;
+	--text-color-h: 229; --text-color-s: 58%; --text-color-l: 96%;
+	--border-color-h: 225; --border-color-s: 42%; --border-color-l: 15%;
+}
+:is(input, select, textarea, button, .btn, .cbi-button, .cbi-dropdown, .cbi-select, .item) { --focus-color-rgb: 165, 72, 12 !important; }
+:root[data-darkmode="true"] :is(input, select, textarea, button, .btn, .cbi-button, .cbi-dropdown, .cbi-select, .item) { --focus-color-rgb: 255, 195, 122 !important; }
+
+/* a page: the strip shows a little more of its lower half than the forest's, because the bed stands there */
+body:not(:has(> .signin)):has(#forest)::after { background: linear-gradient(transparent 62%, var(--water)), linear-gradient(90deg, var(--water) 90px, transparent 420px); }
+
+/* sign in: the form on the left, the bed on the right */
+.signin form { margin: auto 0 auto clamp(28px, 7vw, 120px); position: relative; isolation: isolate; }
+.signin form::before { content: ""; position: absolute; inset: 10px -44px -8px; z-index: -1; border-radius: 60px; background: color-mix(in srgb, var(--water) 56%, transparent); filter: blur(26px); pointer-events: none; }	/* so that the words can be read on any part of the scene */
+@media (max-width: 860px) {
+	body:not(:has(> .signin)):has(#forest)::after { background: linear-gradient(transparent 86%, var(--water)), linear-gradient(var(--water), transparent 60%), linear-gradient(90deg, var(--water) 40px, transparent 200px); }
+	#links li { text-shadow: 0 0 3px var(--water), 0 0 8px var(--water), 0 0 8px var(--water); }
+}
+/* a phone held upright: the scene above, the form below it */
+@media (max-width: 860px) and (orientation: portrait) {
+	.signin { align-items: end; } .signin form { margin: 0 auto; padding: 0 0 74px; }
+	.signin form::before { display: none; } .signin::before { content: ""; position: absolute; inset: 50% 0 0; z-index: -1; pointer-events: none; background: linear-gradient(transparent, color-mix(in srgb, var(--water) 86%, transparent) 24%); }
+}
+@media (max-width: 860px) and (orientation: landscape) { .signin { align-items: center; } .signin form { margin: auto 0 auto 28px; padding-top: 0; } }

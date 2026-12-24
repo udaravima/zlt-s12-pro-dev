@@ -1,11 +1,12 @@
 #!/bin/sh
-# Runs ON THE ROUTER (OpenWrt 25.x with LuCI, BusyBox ash). Three looks for LuCI:
-# polarbear, and the same frame in two other places: Polaris under a night sky, Black Forest among trees.
+# Runs ON THE ROUTER (OpenWrt 25.x with LuCI, BusyBox ash). Four looks for LuCI:
+# polarbear, and the same frame in three other places: Polaris under a night sky, Black Forest among trees,
+# Village beside a bear asleep under a tree.
 #
 #   status     is it installed, in use, complete, and does the sign-in page render (default; read-only)
 #   apply      install all and switch LuCI to one of them. Checks the page before and after; if the
 #              page doesn't render with the theme, it switches back by itself
-#              --look polarbear|polaris|blackforest   which one to use; left out: the one in use, else polarbear
+#              --look polarbear|polaris|blackforest|village   which one to use; left out: the one in use, else polarbear
 #              --network NAME       a name shown under the host name
 #              --link IFACE=LABEL   an internet link to show in the menu, best first (repeatable)
 #              Both are remembered in /etc/config/luci (section "polarbear"); leave them out to keep them
@@ -20,11 +21,10 @@
 #   uci set luci.main.mediaurlbase=/luci-static/bootstrap; uci commit luci
 set -u
 SRC=$(cd "$(dirname "$0")" && pwd)
-STATIC=/www/luci-static/polarbear TPL=/usr/share/ucode/luci/template/themes/polarbear
-STATIC2=/www/luci-static/polaris TPL2=/usr/share/ucode/luci/template/themes/polaris
-STATIC3=/www/luci-static/blackforest TPL3=/usr/share/ucode/luci/template/themes/blackforest MENU=/www/luci-static/resources/menu-polarbear.js
-BASE=/www/luci-static/bootstrap/cascade.css URL=/luci-static/polarbear URL2=/luci-static/polaris URL3=/luci-static/blackforest
-KEEP="$STATIC/ $TPL/ $STATIC2/ $TPL2/ $STATIC3/ $TPL3/ $MENU"
+LOOKS="polarbear:Polarbear polaris:Polaris blackforest:BlackForest village:Village"	# folder:name in LuCI's list
+WWW=/www/luci-static TPL=/usr/share/ucode/luci/template/themes MENU=/www/luci-static/resources/menu-polarbear.js
+BASE=$WWW/bootstrap/cascade.css KEEP=''
+for l in $LOOKS; do KEEP="$KEEP$WWW/${l%:*}/ $TPL/${l%:*}/ "; done; KEEP="$KEEP$MENU"
 problems=0
 say() { echo "  $*"; }
 warn() { echo "! $*"; problems=$((problems + 1)); }
@@ -32,16 +32,20 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 
 # every file as "<source> <target>"
 files() {
-	for f in "$SRC"/static/*; do echo "$f $STATIC/${f##*/}"; done
-	for f in cascade.css sky.js sky-data.js STARS-LICENSE.txt; do echo "$SRC/polaris/$f $STATIC2/$f"; done
-	for f in cascade.css forest.js; do echo "$SRC/blackforest/$f $STATIC3/$f"; done
-	for f in "$SRC"/templates/*.ut; do echo "$f $TPL/${f##*/}"; echo "$f $TPL2/${f##*/}"; echo "$f $TPL3/${f##*/}"; done
+	for l in $LOOKS; do
+		l=${l%:*} from=$SRC/${l%:*}; [ "$l" != polarbear ] || from=$SRC/static
+		for f in "$from"/* "$SRC"/templates/*.ut; do
+			case "$f" in *.py) ;; *.ut) echo "$f $TPL/$l/${f##*/}" ;; *) echo "$f $WWW/$l/${f##*/}" ;; esac	# *.py: tools for the PC
+		done
+	done
 	echo "$SRC/menu-polarbear.js $MENU"
 }
 # the sign-in page as LuCI builds it now, straight from its CGI: no web server or password needed
 page() { REQUEST_METHOD=GET SCRIPT_NAME=/cgi-bin/luci PATH_INFO=/ SERVER_PROTOCOL=HTTP/1.1 REMOTE_ADDR=127.0.0.1 /www/cgi-bin/luci 2>/dev/null; }
 renders() { p=$(page); case "$p" in *'class="signin"'*'luci_password'*'</html>'*) return 0 ;; esac; return 1; }
-ours() { case "$1" in "$URL"|"$URL2"|"$URL3") return 0 ;; esac; return 1; }
+look() { case " $LOOKS" in *" $1:"*) [ -n "$1" ] ;; *) return 1 ;; esac; }	# is that one of ours?
+ours() { case "$1" in /luci-static/*) look "${1#/luci-static/}" ;; *) return 1 ;; esac; }
+registered() { for l in $LOOKS; do [ "$(uci -q get "luci.themes.${l#*:}")" = "/luci-static/${l%:*}" ] || return 1; done; }
 fresh() { rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache; }
 
 status() {
@@ -53,7 +57,7 @@ status() {
 	$(files)
 	LIST
 	[ $bad -eq 0 ] && say "files: all $n in place"
-	[ "$(uci -q get luci.themes.Polarbear)$(uci -q get luci.themes.Polaris)$(uci -q get luci.themes.BlackForest)" = "$URL$URL2$URL3" ] && say "registered: all three listed in LuCI under Language and Style" || warn "not registered with LuCI"
+	registered && say "registered: all four listed in LuCI under Language and Style" || warn "not registered with LuCI"
 	cur=$(uci -q get luci.main.mediaurlbase)
 	if ours "$cur"; then
 		say "in use: ${cur##*/}"
@@ -70,7 +74,7 @@ apply() {
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--network) [ $# -ge 2 ] || die "--network needs a name"; net=$2; shift 2 ;;
-		--look) case "${2:-}" in polarbear|polaris|blackforest) look=/luci-static/$2 ;; *) die "--look needs polarbear, polaris or blackforest" ;; esac; shift 2 ;;
+		--look) look "${2:-}" || die "--look needs polarbear, polaris, blackforest or village"; look=/luci-static/$2; shift 2 ;;
 		--link) case "${2:-}" in ?*=?*) ;; *) die "--link needs IFACE=LABEL" ;; esac; links="$links$2
 "; shift 2 ;;
 		*) die "apply: unknown option $1" ;;
@@ -80,14 +84,14 @@ apply() {
 	[ -z "$(uci changes luci)" ] || die "luci has uncommitted changes (uci changes luci); won't commit someone else's edits"
 	[ -n "$(page)" ] || die "LuCI doesn't answer even before the change; not touching it"
 	prev=$(uci -q get luci.main.mediaurlbase)
-	ours "$prev" && : "${look:=$prev}" || : "${look:=$URL}"
+	ours "$prev" && : "${look:=$prev}" || : "${look:=/luci-static/polarbear}"
 	ours "$prev" || {
 		b=/root/backups/theme-$(date +%Y%m%d-%H%M%S); mkdir -p "$b" && cp -p /etc/config/luci /etc/sysupgrade.conf "$b/" || die "backup to $b failed"
 		say "backup: $b"
 	}
-	mkdir -p $STATIC $TPL $STATIC2 $TPL2 $STATIC3 $TPL3
+	for l in $LOOKS; do mkdir -p "$WWW/${l%:*}" "$TPL/${l%:*}"; done
 	files | while read -r s t; do cp "$s" "$t.new" && chmod 644 "$t.new" && mv "$t.new" "$t" || exit 1; done || die "copying failed"
-	chmod 755 $STATIC $TPL $STATIC2 $TPL2 $STATIC3 $TPL3
+	for l in $LOOKS; do chmod 755 "$WWW/${l%:*}" "$TPL/${l%:*}"; done
 	uci -q get luci.polarbear >/dev/null || uci set luci.polarbear=theme
 	ours "$prev" || uci set luci.polarbear.previous="$prev"
 	[ -z "$net" ] || uci set luci.polarbear.network="$net"
@@ -97,7 +101,7 @@ apply() {
 		$links
 		LIST
 	}
-	uci set luci.themes.Polarbear="$URL"; uci set luci.themes.Polaris="$URL2"; uci set luci.themes.BlackForest="$URL3"
+	for l in $LOOKS; do uci set "luci.themes.${l#*:}=/luci-static/${l%:*}"; done
 	uci set luci.main.mediaurlbase="$look"
 	uci commit luci; fresh
 	for d in $KEEP; do grep -qx "$d" /etc/sysupgrade.conf || echo "$d" >> /etc/sysupgrade.conf; done
@@ -112,9 +116,9 @@ apply() {
 rollback() {
 	prev=$(uci -q get luci.polarbear.previous); [ -n "$prev" ] && [ -d "/www$prev" ] || prev=/luci-static/bootstrap
 	ours "$(uci -q get luci.main.mediaurlbase)" && uci set luci.main.mediaurlbase="$prev"
-	uci -q delete luci.themes.Polarbear; uci -q delete luci.themes.Polaris; uci -q delete luci.themes.BlackForest; uci -q delete luci.polarbear.previous
+	for l in $LOOKS; do uci -q delete "luci.themes.${l#*:}"; done; uci -q delete luci.polarbear.previous
 	uci commit luci
-	rm -rf "$STATIC" "$TPL" "$STATIC2" "$TPL2" "$STATIC3" "$TPL3"; rm -f "$MENU"; fresh
+	for l in $LOOKS; do rm -rf "${WWW:?}/${l%:*}" "${TPL:?}/${l%:*}"; done; rm -f "$MENU"; fresh
 	for d in $KEEP; do sed -i "\\#^$d\$#d" /etc/sysupgrade.conf; done
 	say "LuCI uses $(uci -q get luci.main.mediaurlbase) again; the theme's files are gone (its name and links stay in /etc/config/luci)"
 }
@@ -124,5 +128,5 @@ case "$c" in
 status) status ;;
 apply) apply "$@" ;;
 rollback) rollback ;;
-*) die "usage: install.sh status | apply [--look polarbear|polaris|blackforest] [--network NAME] [--link IFACE=LABEL]... | rollback" ;;
+*) die "usage: install.sh status | apply [--look polarbear|polaris|blackforest|village] [--network NAME] [--link IFACE=LABEL]... | rollback" ;;
 esac

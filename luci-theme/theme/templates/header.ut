@@ -5,7 +5,7 @@
  Licensed to the public under the Apache License 2.0.
 
  polarbear: this is luci-theme-bootstrap's header with another frame around it.
- It serves all looks (polarbear, Polaris, Black Forest): LuCI says which one in "media".
+ It serves all looks (polarbear, Polaris, Black Forest, Village): LuCI says which one in "media".
  Two optional settings, read from /etc/config/luci (section "polarbear"):
    network   a name shown under the host name
    links     the internet links to show, best first: "<interface>=<label>"
@@ -22,7 +22,7 @@
 	const network = uci.get('luci', 'polarbear', 'network');
 	let links = uci.get('luci', 'polarbear', 'links') ?? [];
 	if (type(links) != 'array') links = [ links ];
-	const sky = stat(`/www${media}/sky.js`), forest = stat(`/www${media}/forest.js`);
+	const sky = stat(`/www${media}/sky.js`), forest = stat(`/www${media}/forest.js`), village = stat(`/www${media}/village.js`);
 
 	http.prepare_content('text/html; charset=UTF-8');
 -%}
@@ -57,6 +57,11 @@
 		{% endif %}
 		{% if (forest): /* the Black Forest look */ %}
 		<script defer src="{{ media }}/forest.js?v={{ forest.mtime }}"></script>
+		{% endif %}
+		{% if (village): /* the Village look; its stars are Polaris' catalogue */ %}
+		<script defer src="/luci-static/polaris/sky-data.js?v={{ village.mtime }}"></script>
+		<script defer src="{{ media }}/paint.js?v={{ village.mtime }}"></script>
+		<script defer src="{{ media }}/village.js?v={{ village.mtime }}"></script>
 		{% endif %}
 		{% if (node?.css): %}
 		<link rel="stylesheet" href="{{ resource }}/{{ node.css }}">
