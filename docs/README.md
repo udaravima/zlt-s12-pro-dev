@@ -58,8 +58,8 @@ The project outgrew its original goal. Timeline of scope:
 - Not tried: a restart asked for by phone, a second caller, a caller who isn't on
   the list. Long key presses over 4G are unproven. The full list: doc 27, top.
 - **Before any OpenWrt upgrade:** doc 27 §5.2.
-- SIP phones no longer need `#` after a number: the dialplan was repaired by hand.
-  A rebuilt router needs `slic-fxs` r8 for that (doc 22 §3).
+- SIP phones no longer need `#` after a number (`slic-fxs` r8, installed 2026-12-24;
+  doc 22 §3).
 
 ## Current state: modem recovery and LTE (2026-12-22, live)
 

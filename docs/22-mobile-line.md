@@ -56,8 +56,8 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
 
 > **SIP phones, `#` (found and repaired 2026-12-24):** up to `slic-fxs` 2026.10.11-r7 a dialplan rule
 > cut the last digit off a number sent without `#`, emergency numbers included. The router's dialplan
-> is repaired, so no `#` is needed. No call from a SIP phone has tried it yet. A rebuilt router needs
-> r8, or the fault is back. The house phone (`100`) was never affected.
+> is repaired and r8 is installed, so no `#` is needed. No call from a SIP phone has tried it yet. A
+> rebuilt router needs r8 or later, or the fault is back. The house phone (`100`) was never affected.
 
 > **Emergency caveat:** A real emergency call has never been placed in testing. Routing was proven only up to the modem command (dry run).
 

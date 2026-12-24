@@ -146,10 +146,10 @@ done
 ```
 
 `luci-app-slic-fxs` is optional: the LuCI pages Services → Phone (doc 16). If you install it, take
-**r3 or later**, which has small repairs. The router has them already, so r2 would undo them there.
+**r3 or later**, which has small repairs.
 
-**`slic-fxs` r8 and `luci-app-slic-fxs` r3 were built on 2026-12-24 but never installed**: the router
-got their repairs by hand. If `fxs/build/` doesn't have them, run `sh fxs/build.sh` first. r8 carries the repair for SIP numbers dialled without `#` (doc 22 §3).
+The router has `slic-fxs` r8 and `luci-app-slic-fxs` r3 since 2026-12-24. If `fxs/build/` doesn't have
+them, run `sh fxs/build.sh` first. r8 carries the repair for SIP numbers dialled without `#` (doc 22 §3).
 
 The kmods are tied to one kernel (6.12.112 here). After an OS upgrade with a
 new kernel, rebuild them first (doc 09 §10).

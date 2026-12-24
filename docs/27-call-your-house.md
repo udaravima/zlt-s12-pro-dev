@@ -120,8 +120,7 @@ doc 23 §4) doesn't stop a restart by phone.
 
 ### 4.1 Installing
 
-Done on the router on 2026-12-24 for the first three parts. The repair in the fourth was copied in by
-hand; its package isn't installed. For a rebuild, or another router:
+Done on the router on 2026-12-24, all four parts. For a rebuild, or another router:
 
 Four parts change. House messaging isn't published. **Install the package and
 modem recovery together:** without modem recovery the voice says nothing about a restart that worked, and the history can say
@@ -181,9 +180,9 @@ on (doc 12 §7.1).
 
 Up to `slic-fxs` 2026.10.11-r7, one dialplan rule cut the last digit off **any** number a SIP phone
 sent without `#`: `880` arrived as `88`, and short emergency numbers arrived cut too. The router's
-dialplan was repaired on 2026-12-24, so numbers work with or without `#`. That was read in the running
-dialplan; no call from a SIP phone has tried it yet. A rebuilt router needs r8 (then run
-`slic-asterisk-setup`), or the fault is back. The router's own phone was never affected.
+dialplan was repaired on 2026-12-24 and r8 is installed, so numbers work with or without `#`. That was
+read in the running dialplan; no call from a SIP phone has tried it yet. A rebuilt router needs r8 or
+later (then run `slic-asterisk-setup`), or the fault is back. The router's own phone was never affected.
 
 ### 4.5 Turning it off
 
