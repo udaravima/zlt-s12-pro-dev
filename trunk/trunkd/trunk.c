@@ -209,6 +209,17 @@ static void stop_ringback(struct trunk *t, struct touts *o)
 	stop_playback(t, o, "rb");
 }
 
+static bool is_key(const char *s)
+{
+	return ((s[0] >= '0' && s[0] <= '9') || s[0] == '*' || s[0] == '#') && !s[1];
+}
+
+/* 8XX: a program that asks for keys, such as the 880 menu. */
+static bool to_8xx(const struct trunk *t)
+{
+	return strlen(t->direct_digits) == 3 && t->direct_digits[0] == '8';
+}
+
 /* Inject out-of-band DTMF onto the house channel (e.g. Local/820@house-local;1
  * -> AudioSocket 0x03 DTMF frame, or PJSIP RFC 4733). */
 static void send_dtmf(struct trunk *t, struct touts *o, const char *digit)
@@ -288,6 +299,8 @@ static void end_call(struct trunk *t)
 	t->second[0] = 0;
 	t->direct_caller[0] = 0;
 	t->direct_digits[0] = 0;
+	memset(t->early, 0, sizeof t->early);
+	t->early_seen = false;
 	t->direct_em_up = false;
 	t->direct_prompt_on = false;
 	t->active = false;
@@ -389,9 +402,7 @@ static void direct_dial(struct trunk *t, struct touts *o)
 		   t->direct_digits[1] >= '0' && t->direct_digits[1] <= '9' &&
 		   t->direct_digits[2] >= '0' && t->direct_digits[2] <= '9') {
 		snprintf(ep, sizeof ep, "Local/%s@mobile-direct/n", t->direct_digits);
-	} else if (strlen(t->direct_digits) == 3 && t->direct_digits[0] == '8' &&
-		   t->direct_digits[1] >= '0' && t->direct_digits[1] <= '9' &&
-		   t->direct_digits[2] >= '0' && t->direct_digits[2] <= '9') {
+	} else if (to_8xx(t)) {
 		snprintf(ep, sizeof ep, "Local/%s@house-local/n", t->direct_digits);
 	} else {
 		snprintf(ep, sizeof ep, "Local/s@mobile-ring/n");
@@ -562,10 +573,15 @@ void trunk_on_edge(struct trunk *t, const struct edge_msg *m, const struct mt_co
 					t->tm_direct = true;
 				}
 			}
-		} else if (t->active && (t->st == TS_IN_BRIDGED || t->st == TS_OUT_BRIDGED) &&
-			   ((m->a[0] >= '0' && m->a[0] <= '9') || m->a[0] == '*' || m->a[0] == '#') &&
-			   !m->a[1]) {
+		} else if (t->active && (t->st == TS_IN_BRIDGED || t->st == TS_OUT_BRIDGED) && is_key(m->a)) {
 			send_dtmf(t, o, m->a);
+		} else if (t->active && t->st == TS_IN_RINGING && to_8xx(t) && is_key(m->a)) {
+			/* Kept until the extension answers. A '#' as the very first
+			 * key only ends the dialling. */
+			size_t n = strlen(t->early);
+			if ((t->early_seen || m->a[0] != '#') && n < sizeof t->early - 1)
+				t->early[n] = m->a[0];   /* the rest of early is 0 */
+			t->early_seen = true;
 		}
 		return;
 	case E_END:
@@ -724,6 +740,11 @@ static void on_stasis_start(struct trunk *t, const struct ari_event *e, const st
 				snprintf(both, sizeof both, "%.63s,%s", t->chan, em);
 				v = put_rest(t, o, RQ_ADD, "POST", uri);
 				add_q(v, "channel", both);
+				for (const char *k = t->early; *k; k++) {
+					const char key[2] = { *k, 0 };
+					send_dtmf(t, o, key);
+				}
+				memset(t->early, 0, sizeof t->early);
 				t->st = TS_IN_BRIDGED;
 			} else {
 				/* R6: SECOND if it answered, otherwise the house phone. On a Local

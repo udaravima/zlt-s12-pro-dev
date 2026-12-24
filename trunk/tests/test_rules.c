@@ -31,6 +31,24 @@ T(conf_fixture)
 	CHECK_STR(c.emergency[1], "110");
 }
 
+/* Off unless the file says 1: the phone menu must not turn itself on. */
+T(conf_house_menu)
+{
+	struct mt_conf c;
+	const char *no[] = { "0", "on", "true", "yes", "01", "1 ", "" };
+	CHECK(load_text("config trunk 'main'\n\toption house_menu '1'\n", &c) == 0);
+	CHECK(c.house_menu);
+	for (size_t i = 0; i < sizeof no / sizeof *no; i++) {
+		char buf[96];
+		snprintf(buf, sizeof buf, "config trunk 'main'\n\toption house_menu '%s'\n", no[i]);
+		CHECK(load_text(buf, &c) == 0); CHECK(!c.house_menu);
+	}
+	CHECK(load_text("config trunk 'main'\n", &c) == 0); CHECK(!c.house_menu);
+	CHECK(load_text("config trunk 'other'\n\toption house_menu '1'\n", &c) == 0); CHECK(!c.house_menu);
+	c.house_menu = true; CHECK(conf_load("/nonexistent", &c) == 1); CHECK(!c.house_menu);
+	c.house_menu = true; CHECK(conf_load("/tmp", &c) == -1); CHECK(!c.house_menu);
+}
+
 T(conf_missing)
 {
 	struct mt_conf c;
@@ -241,7 +259,7 @@ T(direct_allow_matching)
 
 int main(void)
 {
-	RUN(conf_fixture); RUN(conf_missing); RUN(conf_unreadable); RUN(conf_bad_second);
+	RUN(conf_fixture); RUN(conf_house_menu); RUN(conf_missing); RUN(conf_unreadable); RUN(conf_bad_second);
 	RUN(conf_enabled_values); RUN(conf_fibre); RUN(conf_emergency_replaces);
 	RUN(conf_emergency_invalid_and_cap); RUN(emergency_all_invalid_keeps_defaults); RUN(conf_emergency_duplicates_skipped); RUN(emergency_invalid_first_then_valid); RUN(conf_syntax); RUN(ext_rules);
 	RUN(classify); RUN(decide_order); RUN(refusal_names); RUN(direct_allow_matching);

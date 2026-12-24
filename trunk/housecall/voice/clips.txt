@@ -1,0 +1,73 @@
+greet|This is the house. Enter your PIN, then hash.
+not_set_up|This phone isn't set up for the menu.
+locked|The menu is locked. Try again later.
+pin_wrong|That PIN is wrong. Try again, then press hash.
+pin_wrong_last|That PIN is wrong.
+menu_restart|Press 1 to restart the modem. Or press star to hear this again.
+menu_plain|Press star to hear this again.
+not_allowed|You can't restart the modem.
+warn|This cuts 4G, calls and texts, usually for a minute or two. In rare cases the modem doesn't come back. Then someone has to switch the router off and on. To go ahead, enter your PIN again, then hash.
+confirm_wrong|That PIN is wrong. Nothing was restarted.
+will_restart|I'll restart it when you hang up. The admin gets a mail about it, or a text if the house is offline. You can also ring again in ten minutes, and I'll tell you how it went.
+too_soon|The modem was restarted less than fifteen minutes ago. Try again later.
+waiting|A restart is already waiting.
+bye|Goodbye.
+no_status|I can't read how the house is doing.
+stale|Careful, this may be old. The router's own check hasn't run lately.
+fibre_up|Fibre has been up
+fibre_down|Fibre has been down
+fibre_is_up|Fibre is up.
+fibre_is_down|Fibre is down.
+for|for
+before_start|since before the router last started.
+no_data|But it passes no data.
+lte_carries|4G is carrying the house.
+lte_no_data|4G passes no data either.
+lte_ready|The 4G backup is ready.
+lte_broken|The 4G backup isn't working.
+sms_broken|Texts aren't working.
+restart|The modem restart
+ago|ago
+worked|worked.
+worked_no_lte|worked, but 4G wasn't back right after it.
+worked_no_sms|worked, but texts weren't back right after it.
+worked_neither|worked, but 4G and texts weren't back right after it.
+failed|failed.
+not_done|wasn't done.
+router_started|The router started
+less_than_a_minute|less than a minute
+over_99_days|more than ninety-nine days
+and|and
+minute|minute
+minutes|minutes
+hour|hour
+hours|hours
+day|day
+days|days
+n1|one
+n2|two
+n3|three
+n4|four
+n5|five
+n6|six
+n7|seven
+n8|eight
+n9|nine
+n10|ten
+n11|eleven
+n12|twelve
+n13|thirteen
+n14|fourteen
+n15|fifteen
+n16|sixteen
+n17|seventeen
+n18|eighteen
+n19|nineteen
+n20|twenty
+n30|thirty
+n40|forty
+n50|fifty
+n60|sixty
+n70|seventy
+n80|eighty
+n90|ninety

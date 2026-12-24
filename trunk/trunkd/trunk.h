@@ -25,8 +25,10 @@
  *   spare HANGUP to an idle mobiled is harmless, a DIAL that got through
  *   with nothing to hang it up costs credit. A failed bridge-up drops the
  *   RQ_STOP of the ringback, which must not run when the audio did not
- *   come up. Other failures (a DELETE of a channel that is already gone)
- *   drop nothing.
+ *   come up. The keys kept for an 8XX extension (early) go in the same
+ *   list behind RQ_ADD and are wiped as they go, so a failed bridge-up
+ *   loses them: the caller has to press them again. Other failures (a
+ *   DELETE of a channel that is already gone) drop nothing.
  * - Every output carries seq: the call that produced it (struct trunk's
  *   seq when it was emitted). All outputs of one list share it, except a
  *   list that ends one call and starts the next (a RING during a refusal
@@ -86,7 +88,8 @@ enum { TT_SAFETY, TT_BUSY, TT_DIRECT, TT_COUNT };
 #define TRUNK_DIRECT_DIGIT_MS 4000    /* direct-dial: inter-digit timeout */
 
 /* NONE: no call. IN_DIRECT: allow-listed caller answered, collecting extension
- * digits. IN_RINGING: house channel originated, safety timer armed.
+ * digits. IN_RINGING: house channel originated, safety timer armed. For an
+ * 8XX extension the caller's keys are kept meanwhile and follow RQ_ADD.
  * IN_ANSWERED: ANSWER sent. IN_BRIDGED / OUT_BRIDGED: bridge-up requested.
  * OUT_DIALLING: answered, ringback playing, DIAL sent. REFUSING: a handset
  * refusal prompt is playing (no call reached mobiled). ENDING: mobiled's
@@ -108,6 +111,8 @@ struct trunk {
 	char direct_digits[8];   /* extension digits collected in TS_IN_DIRECT */
 	bool direct_em_up;       /* StasisStart seen on mt<seq>-em in TS_IN_DIRECT */
 	bool direct_prompt_on;   /* mt<seq>-dp prompt is playing on -em */
+	char early[10];          /* keys for a ringing 8XX: PIN digits, never print */
+	bool early_seen;         /* a key came after the extension, kept or not */
 	bool active;             /* edge ACTIVE seen */
 	int audio_tries;         /* bridge-up attempts made */
 	bool audio_failed;       /* the latest attempt failed */

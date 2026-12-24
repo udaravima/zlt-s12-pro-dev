@@ -3,7 +3,8 @@
 #
 # Wires Asterisk to the mobile-line trunk (trunk/, doc 22): the
 # generated dialplan, the ARI user and outbound websocket, the websocket client
-# that trunkd serves, the services, and modemaudio on the modem.
+# that trunkd serves, the services (housecall, the phone menu on 880, is one of
+# them), and modemaudio on the modem.
 # Every path is prefixed with $ROOT (empty on the router; the tests use a
 # temp dir). Never restarts Asterisk: `off` only prints the command.
 set -eu
@@ -17,8 +18,11 @@ GEN=$ETC/extensions_mobiletrunk.conf
 MA_REMOTE=/mnt/userdata/trunk/modemaudio
 DEFAULT_EMERGENCY="119 110 1990 112"
 MAX_EMERGENCY=8   # mobiled keeps this many (common/rules.h MT_MAX_EMERGENCY)
-# The init scripts start mobiled and trunkd only while this exists (P46).
+# The init scripts start the services only while this exists (P46).
 APPLIED=$ROOT/etc/mobiletrunk.applied
+SERVICES="mobiled trunkd housecall"
+# what extension 880 needs of Asterisk: SHELL, FILTER, CHANNEL, CALLERID, TIMEOUT, AudioSocket
+MODULES="func_shell func_strings func_channel func_callerid func_timeout app_audiosocket res_audiosocket"
 
 BEGIN='; BEGIN mobiletrunk (trunk-setup)'
 END='; END mobiletrunk'
@@ -119,11 +123,23 @@ masked_tail() {
 # --- apply ----------------------------------------------------------------
 
 do_apply() {
-	for f in /usr/sbin/mobiled /usr/sbin/trunkd /usr/share/mobiletrunk/modemaudio \
+	for f in /usr/sbin/mobiled /usr/sbin/trunkd /usr/sbin/housecall /usr/share/mobiletrunk/modemaudio \
 		 /usr/share/mobiletrunk/extensions_mobiletrunk.conf.in; do
 		[ -f "$ROOT$f" ] || die "$ROOT$f is missing; is the mobiletrunk package installed?"
 	done
 	[ -f "$ETC/extensions.conf" ] || die "$ETC/extensions.conf is missing; run slic-asterisk-setup first"
+	missing=
+	for m in $MODULES; do
+		[ -f "$ROOT/usr/lib/asterisk/modules/$m.so" ] || missing="$missing $m.so"
+	done
+	[ -z "$missing" ] ||
+		die "Asterisk's module$missing is missing (slic-asterisk-setup installs them all); nothing changed"
+	# Asterisk would mix the lines of both
+	for f in extensions_local.conf extensions.conf; do
+		if grep -Eiqs '^[[:space:]]*exten[[:space:]]*=>?[[:space:]]*_?880[[:space:]]*[,/]' "$ETC/$f"; then
+			die "$ETC/$f already uses 880, the number of the house menu (give yours another number); nothing changed"
+		fi
+	done
 
 	emerg=$(emergency_list)
 	n=0 seen=' '
@@ -218,7 +234,7 @@ WS
 	printf '%s\n' "trunk-setup apply has run; trunk-setup off removes this file" > "$APPLIED"
 
 	# 9. services
-	for s in mobiled trunkd; do
+	for s in $SERVICES; do
 		svc $s enable
 		svc $s restart
 	done
@@ -246,7 +262,7 @@ conn_line() {
 
 do_status() {
 	echo "== services"
-	for s in mobiled trunkd; do
+	for s in $SERVICES; do
 		if [ -x "$ROOT/etc/init.d/$s" ] && "$ROOT/etc/init.d/$s" running >/dev/null 2>&1; then
 			echo "$s: running"
 		else
@@ -284,7 +300,7 @@ do_status() {
 
 do_off() {
 	rm -f "$APPLIED"   # first: nothing may start them again
-	for s in mobiled trunkd; do
+	for s in $SERVICES; do
 		if [ -x "$ROOT/etc/init.d/$s" ]; then
 			"$ROOT/etc/init.d/$s" stop || true
 			"$ROOT/etc/init.d/$s" disable || true

@@ -31,6 +31,8 @@ reproduce it. Each document has a "How obtained" section with the commands.
 | Rebuild after a factory reset | Extroot attach (never formats), package snapshot/restore, PBX and firewall: one ordered runbook | [15](docs/15-rebuild-after-reset.md), [`scripts/`](scripts) |
 | **Phone pages in LuCI** | Services → Phone: live status of the line, the PBX, SIP phones and calls; SIP accounts (add, re-key, remove without restarting Asterisk); a form for the line's settings; and a procd bug (environment compared without its last 4 bytes) that kept settings from reaching the daemon | [16](docs/16-luci-phone-pages.md), [`fxs/luci-app-slic-fxs/`](fxs/luci-app-slic-fxs) |
 | **Mobile line trunk** | The router's SIM as a house PBX trunk: three event-driven C daemons (`mobiled`, `trunkd`, `modemaudio`), Asterisk ARI WebSocket + AudioSocket, toll-fraud guards, allow-listed direct-dial extensions (`100`, `2XX`, `8XX`) with voice prompts and bridged out-of-band DTMF | [22](docs/22-mobile-line.md), [`trunk/`](trunk) |
+| **Call your house** | Ring the router's SIM, press `880` and your PIN: a voice says how the fibre, 4G and SMS are doing, and can restart the modem once you hang up. One PIN per person, and only from that person's own phone. *Tested on a PC so far, not yet on the router* | [27](docs/27-call-your-house.md), [`trunk/housecall/`](trunk/housecall) |
+| **Three looks for LuCI** | For the web pages of any OpenWrt 25.12 router, not only this one: a forest made of dots, the real night sky, and a quiet white bear. [Try them in your browser](https://udaravima.github.io/zlt-s12-pro-dev/) | [`luci-theme/`](luci-theme) |
 | **CS Undergraduate Coursework** | 12-week applied embedded Linux, networking, C systems programming, and real-time telephony curriculum (syllabus, 4 modules, 4 graded labs, capstone, and exam/viva bank) grounded in this hardware | [`docs/coursework/`](docs/coursework/README.md) |
 
 ## Documents
@@ -59,6 +61,7 @@ reproduce it. Each document has a "How obtained" section with the commands.
 | [18-lte-failover](docs/18-lte-failover.md) | LTE as the fibre's backup: route costs + PPPoE keepalive, the failback hook, the simulated-cut test and timings, limits |
 | [22-mobile-line](docs/22-mobile-line.md) | Mobile line trunk: using the router's SIM as a house PBX trunk (`mobiled`, `trunkd`, `modemaudio`), direct-dial extensions, bridged DTMF, and LTE watchdog pause |
 | [23-modem-recovery](docs/23-modem-recovery.md) | Modem recovery: why a modem restart killed SMS, the USB hook and `modem-restart`, automatic restarts and their limits, install and rollback, LTE measurements (SMS on LTE, speed, APN, bands), live tests |
+| [27-call-your-house](docs/27-call-your-house.md) | Call your house: what a caller hears, people and PINs, the modem restart by phone, install and the way back, limits |
 | [coursework](docs/coursework/README.md) | 12-week undergraduate CS curriculum (*CS 442: Applied Embedded Systems, Networking & Real-Time Telephony*) |
 | [debrief](docs/debrief.md) | From-the-beginning briefing |
 
@@ -102,7 +105,10 @@ The modem's boot chain is signed; these docs never reflash it.
 - Documentation and `scripts/`: **MIT** (see `LICENSE`).
 - Code in `fxs/` (kernel modules, `slicctl`, tools): **GPL-2.0** (see
   `fxs/LICENSE`). The kernel modules must be GPL.
-- **Excluded from both licences:** `fxs/slicctl/board_profile.c` (the
+- `luci-theme/`: **Apache-2.0** (see `luci-theme/LICENSE`), like LuCI, whose
+  page frame it builds on. Its font and star data have their own licences,
+  named in `luci-theme/README.md`.
+- **Excluded from these licences:** `fxs/slicctl/board_profile.c` (the
   board's 55-byte SLIC device profile) and
   `fxs/reference/stock_tozed_s12-unisoc-plus.dts` (the decompiled stock device
   tree). Both are Tozed's data from the stock firmware, not our work; they're

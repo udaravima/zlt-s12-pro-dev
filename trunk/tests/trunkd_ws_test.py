@@ -73,13 +73,15 @@ def query(req):
 class Rig:
     """One trunkd with its fake mobiled (edge server) and temp dir."""
 
-    async def start(self, second=None, wsconf=True):
+    async def start(self, second=None, wsconf=True, direct=None):
         self.dir = tempfile.mkdtemp(prefix="trunkd-test-")
         self.conf = os.path.join(self.dir, "mobiletrunk")
         with open(self.conf, "w") as f:
             f.write("config trunk 'main'\n\toption enabled '1'\n")
             if second is not None:
                 f.write("\toption second '%s'\n" % second)
+            if direct is not None:
+                f.write("\tlist direct_allow '%s'\n" % direct)
         self.wsconf = os.path.join(self.dir, "websocket_client.conf")
         if wsconf:   # else the path is missing
             with open(self.wsconf, "w") as f:
@@ -121,7 +123,8 @@ class Rig:
 
     async def edge_up(self):
         """Wait for trunkd's edge connection and greet it like mobiled does."""
-        await asyncio.wait_for(self.edge_conns.get(), TIMEOUT)
+        # trunkd tries again 5 s after a loss (RETRY_MS), so TIMEOUT alone is a race
+        await asyncio.wait_for(self.edge_conns.get(), TIMEOUT + 5)
         self.edge("HELLO 1", "STATE idle", "WAN fibre")
 
     def edge(self, *lines):
@@ -277,10 +280,11 @@ class Rig:
 class Base(unittest.IsolatedAsyncioTestCase):
     second = None   # the UCI "second" option, None = unset
     wsconf = True   # False: TRUNKD_WSCONF names a missing file
+    direct = None   # a direct_allow caller, None = no list
 
     async def asyncSetUp(self):
         self.r = Rig()
-        await self.r.start(second=self.second, wsconf=self.wsconf)
+        await self.r.start(second=self.second, wsconf=self.wsconf, direct=self.direct)
 
     async def asyncTearDown(self):
         rc, err = await self.r.close()
@@ -378,6 +382,27 @@ class TrunkdWs(Base):
         self.assertIn("*******002", dump[2])
         for l in dump:
             self.assertIsNone(re.search(r"\d{7}", l), l)
+
+    async def test_keys_stay_out_of_the_log(self):
+        r = self.r
+        ws = await r.ready()
+        chan, seq, em = await r.incoming_to_active(ws)
+        await r.reply(ws, em)
+        for uri in ("bridges", "bridges/mt%s-br/addChannel" % seq):
+            await r.reply(ws, await r.request(ws, "POST", uri))
+        r.edge("INDTMF 8")
+        req = await r.request(ws, "POST", "channels/%s/dtmf" % chan)
+        self.assertEqual(query(req)["dtmf"], "8")          # Asterisk gets the real key
+        await r.reply(ws, req)
+        await r.send(ws, {"type": "ChannelDtmfReceived", "digit": "5", "duration_ms": 90,
+                          "channel": {"id": chan}})
+        self.assertEqual(await r.edge_line(), "DTMF 5")    # and so does mobiled
+        await r.wait_log("edge > DTMF ?")
+        with open(r.dump) as f:
+            text = r.stderr() + f.read()
+        self.assertIn("edge < INDTMF ?", text)
+        self.assertIn('"ChannelDtmfReceived"', text)
+        self.assertIsNone(re.search(r'DTMF [0-9*#]|dtmf=[0-9*#]|"digit": ?"[0-9*#]', text), text)
 
     async def test_stale_failure_ignored(self):
         """A failed ANSWER of an ended call: its DIAL is dropped (drop set),
@@ -669,6 +694,76 @@ class TrunkdWs(Base):
         await asyncio.sleep(3)
         after = switches()
         self.assertLessEqual(after - before, 2, "trunkd woke %d times while idle" % (after - before))
+
+
+class TrunkdDirect(Base):
+    direct = "0700000001"
+
+    async def test_early_keys_follow_the_extension(self):
+        """880 and the PIN typed in one go: the keys pressed while 880 still
+        connects reach Asterisk after it answers, in order, one request at a
+        time, and none of them is logged."""
+        r = self.r
+        ws = await r.ready()
+
+        async def step(method, uri, status=200):
+            req = await r.request(ws, method, uri)
+            await r.reply(ws, req, status)
+            return req
+
+        def stasis(chan, args):
+            ev = fixture("stasis_start_in")
+            ev["channel"]["id"] = chan
+            ev["args"] = args
+            return r.send(ws, ev)
+
+        r.edge("RING 0700000001")
+        self.assertEqual(await r.edge_line(), "ANSWER direct")
+        r.edge("ACTIVE")
+        em = await step("POST", "channels/externalMedia")
+        em = query(em)["channelId"]
+        seq = re.fullmatch(r"mt(\d+)-em", em).group(1)
+        chan = "mt%s-in" % seq
+        await stasis(em, [])
+        for _ in ("dp", "dpb"):
+            await step("POST", "channels/%s/play" % em)
+        r.edge("INDTMF 8", "INDTMF 8", "INDTMF 0")
+        for _ in ("dp", "dpb"):
+            await step("DELETE", "playbacks/.*")
+        for _ in ("try", "rb"):
+            await step("POST", "channels/%s/play" % em)
+        orig = await step("POST", "channels")
+        self.assertEqual(query(orig)["endpoint"], "Local/880@house-local/n")
+
+        pin = "31415926#"   # 9 keys, the most that are kept
+        r.edge("INDTMF #", *("INDTMF " + k for k in pin))
+        # two sockets: the keys must be in before the answer is
+        await r.wait_log("edge < INDTMF ?", 3 + 1 + len(pin))
+        await stasis(chan, ["in"])
+        for _ in ("try", "rb"):
+            await step("DELETE", "playbacks/.*")
+        await step("POST", "bridges")
+        await step("POST", "bridges/mt%s-br/addChannel" % seq)
+        got = ""
+        for i in range(len(pin)):
+            req = await r.request(ws, "POST", "channels/%s/dtmf" % chan)
+            got += query(req)["dtmf"]
+            if i == 0:   # pressed after the answer: behind the kept ones
+                r.edge("INDTMF 7")
+                await r.wait_log("edge < INDTMF ?", 3 + 1 + len(pin) + 1)
+            # a refused key is logged too; the others still go
+            await r.reply(ws, req, 404 if i == 1 else 200)
+        req = await step("POST", "channels/%s/dtmf" % chan)
+        self.assertEqual((got, query(req)["dtmf"]), (pin, "7"))
+        await r.no_request(ws)
+        await r.wait_log("dtmf failed")
+
+        with open(r.dump) as f:
+            dump = f.read()
+        for text in (r.stderr(), dump):
+            self.assertIsNone(re.search(r'DTMF [0-9*#]|dtmf=[0-9*#]|"digit": ?"[0-9*#]', text), text)
+            self.assertNotIn(pin[:-1], text)
+        self.assertNotIn("output list full", r.stderr())
 
 
 class TrunkdSecond(Base):

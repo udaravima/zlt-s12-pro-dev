@@ -587,7 +587,7 @@ After each, `logread -e slicctl | tail` should end with `0 frames dropped`.
 | Softphone doesn't ring on incoming calls | app asleep (mobile), PC firewall | keep the app open; §5.2 |
 | One-way audio between softphone and handset | the device sends to a wrong address (STUN on) | turn STUN/ICE off |
 | Extension 800: call drops after ~2 s | your app isn't sending audio continuously | send silence frames every 20 ms (doc 11 §8.1) |
-| Softphone: number ending in `#` rejected | (fixed 2026-10-11) softphones send `#` as part of the number | `[from-lan]` now drops a trailing `#` |
+| Softphone: number ending in `#` rejected | (fixed 2026-10-11) softphones send `#` as part of the number | `[from-lan]` drops a trailing `#`. The first rule for that (`_X.#`) also cut the last digit off numbers **without** `#`; repaired in `slic-fxs` 2026.10.11-r8 (2026-12-24, not installed yet): until then end every number with `#` |
 | Call history (`Master.csv`) empty, or times 5:30 h off | no CDR backend installed; no zone file | doc 13 §3.3: `apk add asterisk-cdr-csv zoneinfo-asia` |
 | Log: "no local system nameservers" | harmless | — |
 | Log: "The canary is no more" | harmless: Asterisk lowered its priority | — |
@@ -713,7 +713,8 @@ From then on the LuCI backup holds the SIP passwords, so keep it private.
 templates and the setup script; your `/etc/asterisk` is untouched until you
 re-run `slic-asterisk-setup --no-apk` to apply new templates.
 
-**After an OpenWrt upgrade**: rebuild the kmods for the new kernel (doc 09
+**Before an OpenWrt upgrade**, check doc 27 §5.2 (a newer procd would kill a running modem
+restart). **After an OpenWrt upgrade**: rebuild the kmods for the new kernel (doc 09
 §10), `apk update`, then re-run `slic-asterisk-setup` (reinstalls the
 Asterisk packages if the upgrade dropped them). After a factory reset, §8.1.
 

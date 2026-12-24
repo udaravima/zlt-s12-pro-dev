@@ -44,7 +44,7 @@
 enum { T_PHASE = TM_N, T_REOPEN, T_N };
 
 static struct {
-	const char *tty, *adb, *notify, *ifstatus, *ifup, *log, *flag, *dryrun, *conf, *pidfile;
+	const char *tty, *adb, *notify, *ifstatus, *ifup, *log, *flag, *dryrun, *conf, *pidfile, *mrlock;
 	int port;
 	bool to_stderr;   /* MOBILED_STDERR: log to stderr instead of syslog (tests) */
 } cfg;
@@ -79,7 +79,8 @@ static struct linebuf cli_lb;
 static struct { pid_t adb; int fd; int ready_pid; bool stopped; struct linebuf lb; } au = { .fd = -1 };
 static struct { pid_t adb; int ready_pid; } kill_rec;
 
-/* ---- logging (R15: digit runs of 7+ masked, except the call-log fallback) */
+/* ---- logging (R15: digit runs of 7+ masked, except the call-log fallback;
+ * pressed keys never shown) */
 
 static void vlog(int prio, bool mask, const char *fmt, va_list ap)
 {
@@ -87,6 +88,7 @@ static void vlog(int prio, bool mask, const char *fmt, va_list ap)
 	vsnprintf(raw, sizeof raw, fmt, ap);
 	if (mask) mask_digits(raw, msg, sizeof msg);
 	else memcpy(msg, raw, sizeof msg);
+	mask_keys(msg);
 	if (cfg.to_stderr) fprintf(stderr, "mobiled: %s\n", msg);
 	else syslog(prio, "%s", msg);
 }
@@ -543,6 +545,16 @@ static bool uci_is(const char *key, const char *want)
 	return !strcmp(out, want);
 }
 
+/* The same age rule as lock_fresh() in modem-restart. */
+static bool modem_restart_running(void)
+{
+	struct stat st;
+	long long age;
+	if (stat(cfg.mrlock, &st) < 0 || !S_ISDIR(st.st_mode)) return false;
+	age = (long long)time(NULL) - (long long)st.st_mtime;
+	return age > -600 && age < 600;
+}
+
 /* TM_LTE_CHECK, 30 s after a call (R19). */
 static void lte_check(void)
 {
@@ -552,6 +564,9 @@ static void lte_check(void)
 		wan_after_call_check(&wan, false, now_ms());
 	} else if (uci_is("network.wwan.disabled", "1") || uci_is("network.wwan.auto", "0")) {
 		mlog(LOG_NOTICE, "after call: %s down, wwan disabled; no ifup", WWAN);
+		wan_after_call_check(&wan, false, now_ms());
+	} else if (modem_restart_running()) {
+		mlog(LOG_NOTICE, "after call: modem restart running; no ifup");
 		wan_after_call_check(&wan, false, now_ms());
 	} else {
 		const char *argv[] = { cfg.ifup, "wwan", NULL };
@@ -716,6 +731,7 @@ static void load_config(void)
 	cfg.dryrun = env_or("MOBILED_DRYRUN", "/tmp/mobiletrunk-dryrun");
 	cfg.conf = env_or("MOBILED_CONF", "/etc/config/mobiletrunk");
 	cfg.pidfile = env_or("MOBILED_PIDFILE", "/var/run/mobiled.pid");
+	cfg.mrlock = env_or("MOBILED_MRLOCK", "/var/run/modem-restart.lock");
 	port = strtol(env_or("MOBILED_PORT", "4581"), &e, 10);
 	cfg.port = (*e || port < 1 || port > 65535) ? 4581 : (int)port;
 	cfg.to_stderr = getenv("MOBILED_STDERR") != NULL;

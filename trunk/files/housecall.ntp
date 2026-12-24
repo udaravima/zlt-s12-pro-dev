@@ -1,0 +1,10 @@
+#!/bin/sh
+# Installed as /etc/hotplug.d/ntp/60-housecall: the clock is set now, so
+# housecall may say clock times ("stratum" comes with every good answer).
+[ "$ACTION" = stratum ] || exit 0
+RUN=/var/run/housecall
+{
+	mkdir -p "$RUN" && chmod 755 "$RUN" &&
+	touch "$RUN/clock-set" && chmod 644 "$RUN/clock-set"
+} 2>/dev/null
+exit 0

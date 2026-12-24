@@ -49,6 +49,7 @@ class Rig:
         self.calls = os.path.join(self.dir, "log", "calls.csv")
         self.flag = os.path.join(self.dir, "mobile-call")
         self.dryrun = os.path.join(self.dir, "dryrun")
+        self.mrlock = os.path.join(self.dir, "modem-restart.lock")
         self.stderr_path = os.path.join(self.dir, "stderr.txt")
         self.port = free_port()
         # Keep the slave fd open for the whole run: with no slave open the
@@ -77,6 +78,7 @@ class Rig:
             "MOBILED_FLAG": self.flag,
             "MOBILED_DRYRUN": self.dryrun,
             "MOBILED_CONF": self.conf,
+            "MOBILED_MRLOCK": self.mrlock,
             "MOBILED_PIDFILE": os.path.join(self.dir, "mobiled.pid"),
             "MOBILED_STDERR": "1",
             "FAKE_LOG": self.fake_log,
@@ -242,12 +244,43 @@ class Rig:
         return rc, err
 
 
+def after_call_under_lock():
+    """End a call with WWAN down on three rigs at once, one per age of the
+    modem-restart lock at the 30 s check, so the tests share one wait."""
+    rigs, res = {}, {}
+    try:
+        for case in ("new", "stale", "future"):
+            r = rigs[case] = Rig()
+            r.startup()
+            r.greeting()
+            r.modem("^DSCI: 1,1,4,0,0,%s,161" % NUM)
+            r.modem("NO CARRIER")
+            while r.line() != "STATE idle":   # the call has ended
+                pass
+            os.mkdir(r.mrlock)
+            if case != "new":   # over 600 s old, or ahead, when the check reads it
+                check = time.time() + 30
+                # 606, not 601: 5 s spare in case this test lags mobiled's timer
+                mtime = check - 606 if case == "stale" else check + 606
+                os.utime(r.mrlock, (mtime, mtime))
+        for case, r in rigs.items():
+            r.wait_stderr("after call:", timeout=35)
+            res[case] = [a for a in r.fake_lines() if a[0] == "ifup"]
+    finally:
+        closed = {case: r.close() for case, r in rigs.items()}
+    return {case: (ifups,) + closed[case] for case, ifups in res.items()}
+
+
 class MobiledPty(unittest.TestCase):
+    after_call = None   # result or exception of the one shared run
+
     def setUp(self):
         self.r = Rig()
 
     def tearDown(self):
-        rc, err = self.r.close()
+        self.check_closed(*self.r.close())
+
+    def check_closed(self, rc, err):
         for bad in ("AddressSanitizer", "LeakSanitizer", "runtime error"):
             self.assertNotIn(bad, err, err)
         self.assertEqual(rc, 0, "mobiled exit status on SIGTERM; stderr:\n" + err)
@@ -255,6 +288,33 @@ class MobiledPty(unittest.TestCase):
         for l in err.splitlines():
             if "call-log fallback" not in l:
                 self.assertIsNone(re.search(r"\d{7}", l), "unmasked number in log: " + l)
+
+    def after_call_case(self, case):
+        """(ifup calls, log) of one rig of after_call_under_lock()."""
+        self.r.startup()   # so tearDown's SIGTERM finds a running mobiled
+        if MobiledPty.after_call is None:
+            try:
+                MobiledPty.after_call = after_call_under_lock()
+            except Exception as e:   # don't wait 30 s again in the next test
+                MobiledPty.after_call = e
+        if isinstance(MobiledPty.after_call, Exception):
+            raise MobiledPty.after_call
+        ifups, rc, err = MobiledPty.after_call[case]
+        self.check_closed(rc, err)
+        return ifups, err
+
+    def test_no_redial_during_modem_restart(self):
+        ifups, err = self.after_call_case("new")
+        self.assertEqual(ifups, [], err)
+        self.assertIn("after call: modem restart running; no ifup", err)
+
+    def test_redial_with_stale_lock(self):
+        ifups, err = self.after_call_case("stale")
+        self.assertEqual(ifups, [["ifup", "wwan"]], err)
+
+    def test_redial_with_future_lock(self):
+        ifups, err = self.after_call_case("future")
+        self.assertEqual(ifups, [["ifup", "wwan"]], err)
 
     def test_startup_commands(self):
         r = self.r
@@ -306,6 +366,31 @@ class MobiledPty(unittest.TestCase):
         r.wait_fake(lambda a: a == ["adb", "shell", "kill", "4242"], timeout=4)
         # R15: the log shows the number masked.
         self.assertIn("*******001", r.stderr())
+
+    def test_keys_stay_out_of_the_log(self):
+        self.r.close()
+        d = tempfile.mkdtemp(prefix="mobiled-say-")
+        say = os.path.join(d, "say")
+        try:
+            r = self.r = Rig(extra_env={"FAKE_ADB_SAY": say})
+            r.startup()
+            r.greeting()
+            r.ring_and_answer()
+            with open(say + ".new", "w") as f:
+                f.write("INDTMF 5\nINDTMF #\nmodemaudio: DTMF 8\n")
+            os.rename(say + ".new", say)
+            self.assertEqual(r.line(), "INDTMF 5")    # trunkd gets the real keys
+            self.assertEqual(r.line(), "INDTMF #")
+            r.send("DTMF 7")
+            self.assertEqual(r.cmd(), "AT+VTS=7")     # and so does the modem
+            r.wait_stderr("modem > AT+VTS=?")
+            r.wait_stderr("modemaudio: DTMF ?")
+            log = r.stderr()
+            self.assertEqual(log.count("edge > INDTMF ?"), 2, log)
+            self.assertIn("edge < DTMF ?", log)
+            self.assertIsNone(re.search(r"DTMF [0-9*#]|VTS=[0-9*#]", log), log)
+        finally:
+            shutil.rmtree(d)
 
     def test_missed_mail_argv(self):
         r = self.r

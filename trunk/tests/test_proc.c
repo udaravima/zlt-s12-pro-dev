@@ -37,6 +37,32 @@ T(mask_cuts_safely)
 	CHECK_STR(out, "");
 }
 
+static void nokeys(const char *in, const char *want)
+{
+	char s[128];
+	snprintf(s, sizeof s, "%s", in);
+	mask_keys(s);
+	CHECK_STR(s, want);
+}
+
+T(mask_pressed_keys)
+{
+	nokeys("edge > INDTMF 5", "edge > INDTMF ?");
+	nokeys("edge < DTMF #", "edge < DTMF ?");
+	nokeys("modem > AT+VTS=5", "modem > AT+VTS=?");
+	nokeys("modemaudio (ended call): INDTMF *", "modemaudio (ended call): INDTMF ?");
+	nokeys("edge: ignored line: INDTMF 4711 x", "edge: ignored line: INDTMF ? x");
+	nokeys("POST channels/x/dtmf?dtmf=7&between=1", "POST channels/x/dtmf?dtmf=?&between=1");
+	nokeys("{\"type\":\"ChannelDtmfReceived\",\"digit\":\"5\",\"duration_ms\":90}", "{\"type\":\"ChannelDtmfReceived\",\"digit\":\"?\",\"duration_ms\":90}");
+	nokeys("{\"digit\": \"5\"}", "{\"digit\": \"?\"}");
+	nokeys("INDTMF 1 INDTMF 2", "INDTMF ? INDTMF ?");
+	nokeys("INDTMF ", "INDTMF ");
+	nokeys("INDTMF", "INDTMF");
+	nokeys("AT+VTS=", "AT+VTS=");
+	nokeys("ext 100 cause 16", "ext 100 cause 16");
+	nokeys("", "");
+}
+
 T(ifstatus_parse)
 {
 	CHECK(ifstatus_up("{\n\t\"up\": true,\n\t\"pending\": false\n}"));
@@ -154,7 +180,7 @@ T(tty_open_raw_clears_flow_control)
 int main(void)
 {
 	RUN(mask_numbers);
-	RUN(mask_cuts_safely);
+	RUN(mask_cuts_safely); RUN(mask_pressed_keys);
 	RUN(ifstatus_parse);
 	RUN(run_wait_status_and_output);
 	RUN(run_wait_long_output_no_deadlock);

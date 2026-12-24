@@ -116,6 +116,8 @@ static void apply(struct mt_conf *c, const char *kw, const char *key, const char
 		if (!strcmp(key, "enabled")) {
 			c->enabled = !strcmp(val, "1") || !strcmp(val, "on") ||
 				     !strcmp(val, "true") || !strcmp(val, "yes");
+		} else if (!strcmp(key, "house_menu")) {
+			c->house_menu = !strcmp(val, "1");
 		} else if (!strcmp(key, "second")) {
 			c->second[0] = '\0';
 			c->second_rejected = false;

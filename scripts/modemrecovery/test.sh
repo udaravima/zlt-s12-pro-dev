@@ -222,6 +222,7 @@ case $1 in
 enabled) [ -f "$T/smsd_enabled" ]; exit $? ;;
 stop) if [ -f "$T/slow_stop" ]; then echo 2 > "$T/stop_pending"; else rm -f "$T/pidof_out"; fi ;;
 start)
+	[ -f "$T/smsd_dead" ] && exit 0
 	mkdir -p "$T/w/proc/99999999/fd"
 	printf '/usr/bin/smsd\0-t\0-n\0GSM1_______\0' > "$T/w/proc/99999999/cmdline"
 	ln -sf /dev/ttyUSB4 "$T/w/proc/99999999/fd/5"
@@ -251,8 +252,11 @@ echo "ping $*" >> "$T/calls"
 echo "round-trip min/avg/max = 40.1/42.7/45.0 ms"
 PEOF
 	chmod +x "$T/bin/adb" "$T/bin/ping" "$T/init/smstools3"
-	rm -f "$T/rebooted" "$T/sim_n" "$T/adb_mode" "$T/adb_hang" "$T/call_on_uptime" "$T/call_on_reboot" "$T/slow_stop" "$T/stop_pending" "$T/at_reboot" "$T/hang.pid" "$T/no_return" "$T/ping_fail"
+	rm -f "$T/rebooted" "$T/sim_n" "$T/adb_mode" "$T/adb_hang" "$T/call_on_uptime" "$T/call_on_reboot" "$T/slow_stop" "$T/stop_pending" "$T/at_reboot" "$T/hang.pid" "$T/no_return" "$T/ping_fail" "$T/smsd_dead"
 	echo "5000.12 9000.00" > "$T/uptime"; echo "10.30 20.00" > "$T/uptime_after"
+	# the router's own running time and boot id (the two files above are the modem's)
+	mkdir -p "$T/w/proc/sys/kernel/random"
+	echo "700.41 1200.00" > "$T/w/proc/uptime"; echo 11111111-2222-3333-4444-555555555555 > "$T/w/proc/sys/kernel/random/boot_id"
 	printf '"up": true,\n"l3_device": "wwan0",\n' > "$T/ifstatus_out"
 	echo 'proto_set_available() { echo "proto_set_available $*" >> "$T/calls"; }' > "$MR_NETIFD_PROTO"
 	MR_TEST_TICK=sim_tick MR_ADB_TICK=1 MR_ADB_STEPS=3; export MR_TEST_TICK MR_ADB_TICK MR_ADB_STEPS
@@ -690,6 +694,49 @@ pworld $P; echo 'sleep 2' > "$T/apn_hook"
 ( apn_rejoin_body dialogbb 1 0 ) & _p=$!
 sleep 1; _l=$(lockst); command kill -TERM "$_p"; wait "$_p" 2>/dev/null
 check apn_killed_midway_frees_the_lock "$_l|$(rejoined)|$(lockst)" "locked|0|free"
+
+echo "== last-result"
+BOOT=11111111-2222-3333-4444-555555555555
+lr() { cat "$MR_RUN/last-result" 2>/dev/null; }
+lrv() { sed -n "s/^$1=//p" "$MR_RUN/last-result" 2>/dev/null; }
+# the router's running time moves on during the restart: up= is the time at the end
+up_tick() { sim_tick; echo "812.93 1300.00" > "$MR_PROC/uptime"; }
+rworld; MR_TEST_TICK=up_tick; restart_modem manual manual x
+check result_ok "$(lr)" "up=812
+boot=$BOOT
+kind=manual
+who=manual
+res=ok
+lte=ok (ping 42 ms)
+sms=ok"
+check result_ok_mode "$(ls -l "$MR_RUN/last-result" 2>/dev/null | cut -c1-10)" "-rw-------"
+check result_ok_no_temp "$(ls -A "$MR_RUN" | grep -c '^\.last-result')" 0
+rworld; restart_modem auto 'sms 0700000001' x
+check result_auto_masked "$(lrv kind)|$(lrv who)" "auto|sms ******001"
+rworld; : > "$T/ping_fail"; restart_modem manual manual x
+check result_lte_not_back "$(lrv res)|$(lrv lte)|$(lrv sms)" "ok|not back|ok"
+rworld; : > "$T/smsd_dead"; restart_modem manual manual x
+check result_sms_not_back "$(lrv res)|$(lrv lte)|$(lrv sms)" "ok|ok (ping 42 ms)|not back"
+rworld; : > "$T/no_return"; restart_modem manual manual x
+check result_failed_back "$(lrv res)|$(lrv lte)|$(lrv sms)" "failed:back|not checked|not checked"
+# the reader may look as soon as the mail is out: written by then, with the lock still held
+rworld; printf '#!/bin/sh\n[ -f "$MR_RUN/last-result" ] && [ -d "$MR_LOCK" ] && echo ready >> "$T/at_mail"\n' > "$MR_NOTIFY"; rm -f "$T/at_mail"
+restart_modem manual manual x
+check result_before_mail "$(cat "$T/at_mail" 2>/dev/null)" ready
+# a refused or deferred restart leaves the older file as it was
+old_result() { mkdir -p "$MR_RUN"; echo old > "$MR_RUN/last-result"; }
+rworld; old_result; rm -rf "$T/w/sys"; restart_modem manual manual x; _a="$?:$(lr)"
+rworld; old_result; mkdir "$MR_LOCK"; restart_modem manual manual x; _b="$?:$(lr)"
+rworld; old_result; : > "$MR_CALLFLAG"; restart_modem manual manual x; _c="$?:$(lr)"
+rworld; old_result; : > "$T/call_on_uptime"; restart_modem manual manual x; _d="$?:$(lr)"
+rworld; old_result; echo shellonly > "$T/adb_mode"; : > "$T/call_on_reboot"; restart_modem manual manual x; _e="$?:$(lr)"
+check result_not_written_when_refused "$_a|$_b|$_c|$_d|$_e" "2:old|2:old|3:old|3:old|3:old"
+# a failed write is logged and changes nothing else
+gone_tick() { sim_tick; rm -rf "$MR_RUN"; }
+rworld; MR_TEST_TICK=gone_tick; _o=$(restart_modem manual manual x 2>&1); _rc=$?
+check result_write_fails "$_rc|$_o|$(mails)|$(grep -c "can't write $MR_RUN/last-result" "$T/log_lines")" "0||1|1"
+rworld; old_result; rm "$MR_PROC/sys/kernel/random/boot_id"; _o=$(restart_modem manual manual x 2>&1); _rc=$?
+check result_no_boot_id "$_rc|$_o|$(lr)|$(mails)|$(grep -c "can't write $MR_RUN/last-result" "$T/log_lines")" "0||old|1|1"
 
 echo "== lint"
 _bad=$(grep -v '^[[:space:]]*#' "$HERE/modem-restart" | grep -nE '(^|[^A-Za-z_-])(stat|timeout|usleep|stty|install|od|pkill)[[:space:]]|\[\[[[:space:]]')

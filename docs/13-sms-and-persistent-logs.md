@@ -180,7 +180,8 @@ shares a port with the LTE data link.**
   25.12.6.
 - `sms_tool` isn't installed after the reset: it isn't in
   `scripts/router-packages.txt`. The SIM check in §2.4 and §4 needs
-  `apk add sms-tool` first.
+  `apk add sms-tool` first. *Update 2026-12-22:* and use `ttyUSB3` instead of
+  `ttyUSB0`, which belongs to `mobiled` since 2026-12-17 (doc 17 §5).
 
 The likely fix is to point smsd back at `ttyUSB0` (§2.3) and re-run §4's
 send and receive checks. It hasn't been done yet; see §5.

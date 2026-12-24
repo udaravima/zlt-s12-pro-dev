@@ -19,11 +19,19 @@
  * out; playback takes 320 samples per period from a small queue fed by
  * Asterisk, clocked by the capture (both directions on the modem's clock).
  *
+ * Keys: on 2G a pressed key is a beep in the sound (dtmf.c). On 4G it is only
+ * noted in the radio chip's log, so a child process reads that log (keylog.c)
+ * for as long as modemaudio runs. Both print "INDTMF <key>" on stdout. The
+ * log is /dev/slog_lte in pcm mode and nothing in fake mode; env
+ * MODEMAUDIO_KEYLOG names another file, or none when empty.
+ *
  * Build: see the Makefile (host) / build.sh (modem). -U_TIME_BITS
  * -U_FILE_OFFSET_BITS is essential for the modem's old kernel.
  */
+#define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -31,12 +39,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include <tinyalsa/pcm.h>
 #include <tinyalsa/mixer.h>
 #include "dtmf.h"
+#include "keylog.h"
 
 #define RATE 8000
 #define PER 320                 /* samples per capture period (40 ms) */
@@ -151,15 +165,202 @@ static void mixer_set(int on)
     mixer_close(m);
 }
 
+/* ---- keys from the radio chip's log (4G calls) ----
+ * A process of its own: the log runs at about 2 MB/s in a call and its buffer
+ * holds a fraction of a second, so the reader can't wait for the sound card or
+ * the socket, and nothing it does can hold up the sound. */
+#define KEYLOG_PATH "/dev/slog_lte"
+
+struct keylog_report {      /* shared with the child; counts only, never which keys */
+    volatile int err;       /* errno of a failed open or read, 0 = fine */
+    volatile unsigned long long bytes, records, lost, junk;
+    volatile unsigned long lines, old_lines, keys, restarts, resumed;
+    struct keylog_why why[KEYLOG_WHY];
+};
+static struct keylog_report *klr;
+static pid_t kl_pid;
+static int kl_fd = -1;
+
+/* A recorder for finding out how the chip logs a press. It shows which keys were
+ * pressed, so it only runs while somebody has made this file by hand:
+ *   adb shell 'umask 077; touch /tmp/keylog-trace'   (in memory: gone when the modem restarts) */
+#define TRACE_PATH "/tmp/keylog-trace"
+#define TRACE_MAX  (128 * 1024)
+static int trace_fd = -1;
+static long trace_left;
+
+static void trace_write(const char *s, int n)
+{
+    if (n > trace_left || write(trace_fd, s, (size_t)n) != n) trace_left = 0;
+    else trace_left -= n;
+}
+
+static void trace_line(const struct keylog *k, const uint8_t *text, size_t n, int64_t t)
+{
+    char s[KEYLOG_LINE_MAX + 100];
+    int o = snprintf(s, sizeof s, "%lld ms  %llu kB  %llu lost  %lu keys  ", (long long)(t - k->t0),
+                     (unsigned long long)k->bytes / 1000, (unsigned long long)k->lost, k->keys);
+
+    for (size_t i = 0; i < n && text[i] >= ' ' && text[i] < 127; i++) s[o++] = (char)text[i];
+    s[o++] = '\n';
+    trace_write(s, o);
+}
+
+static void trace_open(struct keylog *k)
+{
+    const char *path = getenv("MODEMAUDIO_TRACE");
+    struct stat st;
+
+    trace_fd = open(path ? path : TRACE_PATH, O_WRONLY | O_APPEND | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (trace_fd < 0) return;
+    /* it will hold pressed keys: only a file of our own that nobody else can open */
+    if (fstat(trace_fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid() ||
+        st.st_nlink != 1 || (st.st_mode & 077)) {
+        close(trace_fd);
+        trace_fd = -1;
+        return;
+    }
+    trace_left = TRACE_MAX - (long)st.st_size;
+    k->trace = trace_line;
+    trace_write("--- a call\n", 11);
+}
+
+static void keylog_child(const char *path, int out, pid_t parent)
+{
+    static struct keylog k;
+    static uint8_t buf[65536];
+    char keys[16];
+    int fd, idle = 0;
+
+    signal(SIGTERM, SIG_DFL);
+    signal(SIGINT, SIG_DFL);
+    prctl(PR_SET_PDEATHSIG, SIGKILL); /* never outlive the call */
+    if (getppid() != parent) _exit(0);
+    /* let go of adb's pipes, or adb would wait for this process too */
+    fd = open("/dev/null", O_RDWR);
+    if (fd >= 0) { dup2(fd, 0); dup2(fd, 1); dup2(fd, 2); if (fd > 2) close(fd); }
+    setpriority(PRIO_PROCESS, 0, -10); /* ignored if not allowed */
+    keylog_init(&k);
+    trace_open(&k);
+    fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) { klr->err = errno; _exit(0); }
+    for (;;) {
+        ssize_t n = read(fd, buf, sizeof buf);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) {  /* never seen on the modem: try again for 10 s */
+            if (++idle > 200) { klr->err = n < 0 ? errno : ENODATA; _exit(0); }
+            msleep(50);
+            continue;
+        }
+        idle = 0;
+        int nk = keylog_feed(&k, buf, (size_t)n, (int64_t)(now() * 1000), keys, sizeof keys);
+        if (nk > 0 && write(out, keys, (size_t)nk) != nk) _exit(0);
+        klr->bytes = k.bytes;
+        klr->records = k.records;
+        klr->lost = k.lost;
+        klr->junk = k.junk;
+        klr->lines = k.lines;
+        klr->old_lines = k.old_lines;
+        klr->keys = k.keys;
+        klr->restarts = k.restarts;
+        klr->resumed = k.resumed;
+        if (nk > 0) memcpy(klr->why, k.why, sizeof k.why);
+    }
+}
+
+/* No failure in here ends the call: without the log, 4G keys are missing. */
+static void keylog_start(const char *path)
+{
+    int p[2];
+    pid_t self = getpid();
+    void *m = mmap(NULL, sizeof *klr, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+
+    signal(SIGCHLD, SIG_DFL);   /* if inherited as "ignore", waitpid could not tell how it ended */
+    if (m == MAP_FAILED) { fprintf(stderr, "modemaudio: chip log: mmap: %s\n", strerror(errno)); return; }
+    klr = m;
+    if (pipe2(p, O_CLOEXEC | O_NONBLOCK) < 0) { klr->err = errno; return; }
+    fflush(NULL);
+    kl_pid = fork();
+    if (kl_pid == 0) { close(p[0]); keylog_child(path, p[1], self); }
+    close(p[1]);
+    if (kl_pid < 0) { klr->err = errno; kl_pid = 0; close(p[0]); return; }
+    kl_fd = p[0];
+}
+
+/* keys that came in since the last look (never waits) */
+static int keylog_take(char *keys, int max)
+{
+    if (kl_fd < 0) return 0;
+    ssize_t n = read(kl_fd, keys, (size_t)max);
+    if (n > 0) return (int)n;
+    if (n == 0) { close(kl_fd); kl_fd = -1; } /* the child is gone */
+    return 0;
+}
+
+static int kl_early;        /* gone before it was told to: its counts say nothing */
+
+static void keylog_kill(void)
+{
+    if (kl_pid <= 0) return;
+    if (waitpid(kl_pid, NULL, WNOHANG) == kl_pid) { kl_early = 1; kl_pid = 0; }
+    else kill(kl_pid, SIGKILL);
+}
+
+/* Why the first presses counted, so that a wrong count explains itself. Not for more
+ * than KEYLOG_WHY: it shows where a key was repeated, and later keys may be a PIN. */
+static void keylog_reasons(void)
+{
+    static const char *const text[] = { "?", "another key", "same key, released", "same key, late stop", "same key, no stop", "same key, pause" };
+
+    fprintf(stderr, "modemaudio: chip log: why keys counted: first");
+    for (unsigned long i = 1; i < KEYLOG_WHY && i < klr->keys; i++) {
+        struct keylog_why w = klr->why[i];
+        fprintf(stderr, "; %s, %d ms after a press of %d ms", text[w.kind], w.pause, w.held);
+    }
+    fprintf(stderr, "\n");
+}
+
+static void keylog_report(void)
+{
+    if (!klr) return;
+    if (kl_pid > 0) {
+        /* it dies at once unless the driver holds it: don't wait for that */
+        for (int i = 0; i < 10 && waitpid(kl_pid, NULL, WNOHANG) == 0; i++) msleep(10);
+        kl_pid = 0;
+    }
+    if (klr->err)
+        fprintf(stderr, "modemaudio: chip log: %s; no keys from 4G calls\n", strerror(klr->err));
+    else if (kl_early)
+        fprintf(stderr, "modemaudio: chip log: the reader stopped early, after %.1f MB; no keys from 4G calls\n", klr->bytes / 1e6);
+    else if (!klr->bytes)
+        fprintf(stderr, "modemaudio: chip log: empty (is it switched on? AT+ARMLOG?); no keys from 4G calls\n");
+    else
+        fprintf(stderr, "modemaudio: chip log: %.1f MB, %llu records, %llu lost, %llu kB odd, %lu key lines (%lu old), %lu keys, %lu restarts, %lu resumed\n",
+            klr->bytes / 1e6, klr->records, klr->lost, klr->junk / 1000, klr->lines, klr->old_lines, klr->keys, klr->restarts, klr->resumed);
+    if (klr->keys) keylog_reasons();
+    klr = NULL;
+}
+
+static void report_key(struct keymerge *m, char key, int src)
+{
+    if (((key < '0' || key > '9') && key != '*' && key != '#') ||
+        !keymerge_ok(m, key, src, (int64_t)(now() * 1000))) return;
+    printf("INDTMF %c\n", key);
+    fflush(stdout);
+}
+
 /* Leave: stop PCM streams while sblock 5-10 is free, then turn mixer off,
  * drop the PID file, and _exit. Never pcm_close: saudio close can hang while
  * the other stream is open. */
 static void finish(int rc)
 {
+    signal(SIGHUP, SIG_IGN);    /* adb may hang up now: still leave the sound card tidy */
+    keylog_kill();              /* only the signal: nothing here may delay the lines below */
     if (g_pb) { pcm_stop(g_pb); msleep(20); }
     if (g_cap) { pcm_stop(g_cap); msleep(20); }
     if (mixer_used) { mixer_set(0); msleep(20); }
     if (pidfile) unlink(pidfile);
+    keylog_report();
     _exit(rc);
 }
 
@@ -186,6 +387,10 @@ int main(int argc, char **argv)
     FILE *pf = fopen(pidfile, "w");
     if (pf) { fprintf(pf, "%d\n", (int)getpid()); fclose(pf); }
     else fprintf(stderr, "modemaudio: cannot write %s: %s\n", pidfile, strerror(errno));
+
+    const char *klpath = getenv("MODEMAUDIO_KEYLOG");
+    if (!klpath) klpath = fake ? "" : KEYLOG_PATH;
+    if (*klpath) keylog_start(klpath);
 
     int ls = socket(AF_INET, SOCK_STREAM, 0), one = 1;
     setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
@@ -247,11 +452,17 @@ int main(int argc, char **argv)
     short in[PER], out[PER], st[2 * PER];
     struct dtmf_det det;
     dtmf_init(&det);
+    struct keymerge merge = { 0 };
+    char lk[16];
+    while (keylog_take(lk, sizeof lk) > 0) {}   /* before the caller was connected: not theirs */
     double t0 = now(), next = t0, last_stat = t0;
     const char *why = "time limit";
     double last_data = t0;      /* last time capture delivered a period */
 
     while (!stop && !got_sig && now() - t0 < maxs) {
+        /* 0. keys the radio chip logged (4G) */
+        for (int i = 0, n = keylog_take(lk, sizeof lk); i < n; i++) report_key(&merge, lk[i], KEY_LOG);
+
         /* 1. one period from the caller (or the fake tone, paced at real time).
          * Capture is never waited on for more than 200 ms without looking at the
          * stop flag, MAX_SECONDS and the socket (have = 0 skips to step 2). */
@@ -296,12 +507,7 @@ int main(int argc, char **argv)
             if (!fake) {
                 char keys[8];
                 int nk = dtmf_feed(&det, in, PER, keys, sizeof keys);
-                for (int i = 0; i < nk; i++) {
-                    if ((keys[i] >= '0' && keys[i] <= '9') || keys[i] == '*' || keys[i] == '#') {
-                        printf("INDTMF %c\n", keys[i]);
-                        fflush(stdout);
-                    }
-                }
+                for (int i = 0; i < nk; i++) report_key(&merge, keys[i], KEY_BEEP);
                 /* Strip latched DTMF tone from raw audio (RFC 4733 style) so
                  * bridged apps receive clean out-of-band DTMF without tail echo. */
                 if (nk > 0 || det.held) memset(in, 0, sizeof in);
@@ -351,7 +557,7 @@ int main(int argc, char **argv)
             } else if (kind == 0x00) {
                 why = "Asterisk sent hangup"; stop = 1;
             } else if (kind == 0x03 && len >= 1) {
-                fprintf(stderr, "modemaudio: DTMF %c\n", d[0]);
+                fprintf(stderr, "modemaudio: a key came from Asterisk\n");   /* never which one */
             } else if (kind == 0xff) {
                 why = "Asterisk sent an error frame"; stop = 1;
             } else {

@@ -68,7 +68,7 @@ From the PC, in the repo folder. Use `/usr/bin/ssh`, not the local wrapper.
   ```
 - **Your own builds** in `fxs/build/`, matching the kernel the firmware will
   run: `kmod-slic-spi-cs1`, `kmod-mt7621-pcm-raw` (r3, 6.12.112) and
-  `slic-fxs` (r6).
+  `slic-fxs` (r8 or later).
 
 ### Step 1 — after the reset
 
@@ -138,14 +138,18 @@ names the ones that failed.
 ### Step 5 — your own builds
 
 ```sh
-for f in fxs/build/kmod-slic-spi-cs1-*.apk fxs/build/kmod-mt7621-pcm-raw-*.apk fxs/build/slic-fxs-*-r7.apk \
-         fxs/build/luci-app-slic-fxs-*.apk; do
+for f in fxs/build/kmod-slic-spi-cs1-*.apk fxs/build/kmod-mt7621-pcm-raw-*.apk fxs/build/slic-fxs-*-r8.apk \
+         fxs/build/luci-app-slic-fxs-*-r3.apk; do
     /usr/bin/ssh $R "cat > /tmp/${f##*/}" < "$f"
 done
 /usr/bin/ssh $R 'apk add --allow-untrusted /tmp/kmod-slic-spi-cs1-*.apk /tmp/kmod-mt7621-pcm-raw-*.apk /tmp/slic-fxs-*.apk /tmp/luci-app-slic-fxs-*.apk'
 ```
 
-`luci-app-slic-fxs` is optional: the LuCI pages Services → Phone (doc 16).
+`luci-app-slic-fxs` is optional: the LuCI pages Services → Phone (doc 16). If you install it, take
+**r3 or later**, which has small repairs. The router has them already, so r2 would undo them there.
+
+**As of 2026-12-24 neither `slic-fxs` r8 nor `luci-app-slic-fxs` r3 is built.** Run `sh fxs/build.sh`
+first. r8 carries the repair for SIP numbers dialled without `#` (doc 22 §3).
 
 The kmods are tied to one kernel (6.12.112 here). After an OS upgrade with a
 new kernel, rebuild them first (doc 09 §10).
@@ -242,7 +246,9 @@ against the matching OpenWrt SDK), then install and wire it up:
 ```
 
 **Upgrading later:** `apk add` replaces the files but the old programs keep running. With no call
-active, run `/etc/init.d/mobiled restart; /etc/init.d/trunkd restart`, then `trunk-setup status`
+active, run `trunk-setup apply` (it restarts the services; needed from 2026.12.24-r1, which adds
+a service and a dialplan entry), or for older upgrades
+`/etc/init.d/mobiled restart; /etc/init.d/trunkd restart`, then `trunk-setup status`
 (seen 2026-12-22: `mobiled` had the same process number before and after the upgrade).
 
 `trunk-setup apply` pushes the static ARM `modemaudio` binary to
@@ -253,6 +259,14 @@ active, run `/etc/init.d/mobiled restart; /etc/init.d/trunkd restart`, then `tru
 restored backup, set `mobiletrunk.main.enabled=1`, `second`, and any
 `direct_allow` numbers in `/etc/config/mobiletrunk` (or via LuCI), and run
 `scripts/router_modem_harden.sh` once on a brand-new modem.
+
+From 2026.12.24-r1 the package also brings `housecall`, the phone menu on `880` (doc 27). Its
+people and PIN hashes (`/etc/housecall/`) come back with the LuCI backup.
+
+**Before any OpenWrt upgrade:** check whether the new release's procd has "service: clean up
+descendant processes for non-jail instances" (committed 2026-10-18, not in 25.12.x). With it,
+stopping or crashing `housecall` during a modem restart would kill `modem-restart` half way (doc 27
+§5.2).
 
 ### Step 7 — firewall
 

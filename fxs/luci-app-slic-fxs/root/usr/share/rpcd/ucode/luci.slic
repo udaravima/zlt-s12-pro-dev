@@ -354,8 +354,9 @@ function ast_status() {
 
 const ACC_BIN = '/usr/sbin/slic-accounts';
 
+// The length too: the pattern alone isn't enough on every version of ucode.
 function valid_ext(e) {
-	return type(e) == 'string' && match(e, /^2[0-9][0-9]$/) != null;
+	return type(e) == 'string' && length(e) == 3 && match(e, /^2[0-9][0-9]$/) != null;
 }
 
 // where phones connect: the transports in pjsip.conf ([name] with

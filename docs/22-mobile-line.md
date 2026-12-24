@@ -21,7 +21,8 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
 | Outgoing international call (`00…`, non-`+94`) | Refused with a spoken message ("cannot be completed as dialed"); logged as `REFUSED (rule)`. | Enforced in both `trunkd` and `mobiled` |
 | Outgoing call during a fibre outage (on LTE) | Refused with "I'm sorry. All circuits are busy now." (`REFUSED (outage)`); emergency numbers exempt. | Automatic (WAN watch) |
 | Both fibre and LTE down | Outgoing calls allowed again (no backup data session left to protect). | Automatic |
-| Emergency numbers (`119`, `110`, `1990`, `112`) | Always dialled even when paused or during a fibre outage, unless a mobile call is already in progress (busy). | UCI `mobiletrunk.main.emergency` |
+| Emergency numbers (`119`, `110`, `1990`, `112`) | Always dialled even when paused or during a fibre outage, unless a mobile call is already in progress (busy). From a SIP phone, see the `#` note in §3. | UCI `mobiletrunk.main.emergency` |
+| A listed person dials `880` | The house menu: status by voice, and a modem restart (doc 27). **Not installed yet.** | House → Settings → Call your house |
 
 ## 2. Ringing
 
@@ -42,7 +43,7 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
   and `mobiled` enforce the dial-classification rules.
 - **Fibre outage protection:** When the house is running on LTE backup (`WAN lte`),
   regular outgoing calls are refused with *"I'm sorry. All circuits are busy now."*
-  so a voice call does not knock down the 2G/EDGE backup link. Incoming calls
+  so a voice call does not knock down the backup link. Incoming calls
   still ring normally. If both fibre and LTE are down (`WAN none`), outgoing
   calls are allowed.
   *Update 2026-12-22:* the backup is real LTE since 2026-12-20, and there the one
@@ -52,6 +53,11 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
 - **Emergency numbers:** `119`, `110`, `1990`, and `112` always go out (even
   when the trunk is paused or during a fibre outage), unless a mobile call is
   already up, in which case you hear busy.
+
+> **SIP phones, `#` (found 2026-12-24):** the dialplan rule on the router cuts the last digit off a
+> number sent without `#`, so from a SIP phone **end every number with `#`**, emergency numbers
+> included. From `slic-fxs` 2026.10.11-r8 on (not installed yet) no `#` is needed. The house phone
+> (`100`) isn't affected.
 
 > **Emergency caveat:** A real emergency call has never been placed in testing. Routing was proven only up to the modem command (dry run).
 
@@ -77,6 +83,10 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
     before bridging). Strict toll-fraud isolation: `[house]` is never dialed, so
     an external caller can never dial back out.
     Callers not on the allow-list ring normally without being answered.
+- **The house menu, `880`** (from `mobiletrunk` 2026.12.24-r1, **not installed yet**): a listed
+  family number can press `880` at the prompt, and a SIP phone can dial it. When the menu is off,
+  nobody has a PIN, or its program is gone or stuck, `880` rings the house phone. Everything else:
+  doc 27.
 - **SSH-only controls:**
   - **Pause / resume the mobile trunk:**
     ```sh
@@ -113,7 +123,8 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
 ## 6. Architecture & runtime notes
 
 - Three small C programs, event-driven with zero polling when idle (<1 MB RSS
-  each on the router):
+  each on the router), and since 2026.12.24-r1 a fourth, `housecall` (below; its
+  memory use on the router isn't measured):
   - `mobiled` (router): owns `/dev/ttyUSB0`, `adb`, `/tmp/mobile-call`,
     `/srv/log/mobiletrunk/calls.csv`, WAN state, and post-call LTE recovery.
     Listens on `127.0.0.1:4581`.
@@ -127,11 +138,19 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
     `pcm_wait(pb, 20)` so DMA stalls never starve capture, and paces
     `pcm_stop` / `mixer_set(0)` teardown to avoid exhausting the modem's 4-slot
     SIPC control ring (`sblock 5-10`). Runs a cellular-tuned Goertzel DTMF
-    detector (`51 ms` release debounce, `INDTMF <digit>` on `stdout`, latched
+    detector (`51 ms` release debounce, `INDTMF <digit>` on `stdout`, shown as `INDTMF ?` in the log, latched
     tone squelched from raw PCM); `trunkd` uses `INDTMF` for direct-dial
     extension entry and forwards bridged `INDTMF` via ARI
     `POST /channels/{id}/dtmf` so `8XX` AudioSocket apps (e.g. `820`) and
     `rfc4733` SIP endpoints receive clean out-of-band DTMF events.
+  - `housecall` (router): the house menu on `880`; takes the call from Asterisk
+    over AudioSocket on `127.0.0.1:4583` (doc 27). While the menu is open it
+    renews a small "ready" file every 4 s.
+- **Keys pressed while `880` is still being connected** (from 2026.12.24-r1, not installed yet) are kept and passed on
+  once it answers (up to 9 keys, for any `8XX`), so a PIN typed straight after
+  `880` doesn't lose its first digits.
+- **The 4G re-dial after a call** (30 s later, if 4G is down) is skipped while
+  a modem restart is running (from 2026.12.24-r1, not installed yet).
 - **LTE watchdog pause:** `mobiled` touches `/tmp/mobile-call` (`MOBILED_FLAG`)
   for the duration of each call; `/usr/sbin/lte-standby` checks
   `MOBILE_CALL_FLAG` (default `/tmp/mobile-call`, ignoring flags older than 2 h)
@@ -145,7 +164,8 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
   ```sh
   trunk-setup status
   ```
-  Shows `mobiled`/`trunkd` state, dialplan include, edge and ARI WebSocket
+  Shows `mobiled`/`trunkd` state (and `housecall` from 2026.12.24-r1, not
+  installed yet), dialplan include, edge and ARI WebSocket
   connection state, `modemaudio` sha256 match, flag files, UCI config (with
   7+-digit phone numbers masked), and the last 3 call log rows (masked).
 - **Live logs:**
@@ -171,7 +191,14 @@ local Sri Lankan mobile/landline numbers (and emergency numbers) over the SIM.
 
 ## 8. What wasn't tested yet
 
+- **Dialling an extension from outside, over 4G: only `100` was tried.** It broke when the
+  SIM moved to 4G (2026-12-20), because keys no longer come as beeps. Fixed in
+  `modemaudio` (package 2026.12.23), and short presses work in live calls. A long
+  hold was counted several times in 2 of 9 calls. Package 2026.12.23-r4 has a new
+  rule for that, which no call has proven yet. The other keys and a weak signal
+  weren't tried (doc 25 §5).
 - A real emergency call (dry-run routing only; see caveat in §3).
+- The house menu on `880`: never called over 4G, and not installed (doc 27).
 - An outgoing call since the SIM moved to LTE (2026-12-20). An **incoming** one
   was tested on 2026-12-22: 96 s, answered on the house phone, sound fine both
   ways, and it stayed on LTE (doc 23 §8).

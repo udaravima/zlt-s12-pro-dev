@@ -10,7 +10,7 @@ removes itself).
 | What | Result (measured from a PC on the LAN, pinging 1.1.1.1 every second) |
 |---|---|
 | Fibre cut → traffic on LTE | **8 s** without replies, then LTE carries everything |
-| On LTE | works (about 5 of 60 pings lost) but slow: **130 ms to 9 s**. The modem is on **EDGE (2G)**, not LTE (§2d) |
+| On LTE | worked (about 5 of 60 pings lost) but was slow: **130 ms to 9 s**. The modem was on **EDGE (2G)** then (§2d); **on 4G (LTE) since 2026-12-20** |
 | Fibre back → traffic on the fibre | **8 s after the cut ended**; the PC missed about 1 s of replies at the switch, then 12–16 ms again |
 | Fibre up | LTE carries nothing: its route costs more |
 | LTE "up" but dead | happened 2026-12-08 (the carrier dropped the session silently). The watchdog now pings out of LTE every 5 min and re-dials after 2 misses (§2c) |
@@ -384,6 +384,55 @@ The other half is in `mobiled`: it now removes what it finds there (a folder is 
 makes a new file of its own. Before that, a file planted *earlier* would have kept its owner, and a
 real call would have gone unnoticed. (`mobiled` part: installed 2026-12-22 with
 `mobiletrunk` 2026.12.22. Tested on the PC; no real call has gone through it yet.)
+
+## 2g. A light on the front shows the backup (2026-12-24)
+
+`house-notify tick` (doc 20, every minute) drives the signal light next to the last one
+(`blue:signal4`), so you can see the backup without logging in. It is in the code and tested on a
+PC; it shows on the router once `scripts/housemsg/install.sh apply` has been run.
+
+| Light | Meaning |
+|---|---|
+| steady | the 4G backup works, the house runs on fibre |
+| slow blink (1 s on, 1 s off) | the fibre is down and the house runs on 4G |
+| off | 4G doesn't work, or is switched off, or the modem is restarting |
+
+**It can be late:**
+
+| What happened | The light follows after |
+|---|---|
+| 4G disconnects (`wwan` goes down) | about 1 minute |
+| fibre down, and the internet through 4G stops | about 1 minute |
+| 4G stays connected but passes no data, while the fibre is up | up to about 11 minutes: `lte-standby` checks every 5 min and calls it dead on the 2nd miss, then up to 1 min for the light |
+| the same, right after 4G was busy or during a call on the mobile line | longer: the watchdog skips that check |
+| a dead 4G works again | up to about 6 minutes: only the next good check clears the verdict |
+
+`house-notify status` says in its `light:` line what the light shows now.
+
+**Switching it off** takes two steps. The setting alone leaves the light as it was, lit or
+blinking:
+
+```sh
+uci set housemsg.watch.lte_light=none && uci commit housemsg
+echo none > /sys/class/leds/blue:signal4/trigger; echo 0 > /sys/class/leds/blue:signal4/brightness
+```
+
+Another light's name in `watch.lte_light` moves the signal there (turn the old one off the same way).
+
+**What the front lights mean** (read on the router 2026-12-24):
+
+| Light | Shows |
+|---|---|
+| signal1 | cable link on `wan` |
+| signal2 | nothing: it was for `wan.10`, which no longer exists, so it is always off |
+| signal3 | nothing (free) |
+| signal4 | the 4G backup (above) |
+| signal5 | `wan.20`, internet over fibre |
+| blue modem | the USB link to the modem. It stays lit when 4G is dead, so don't go by it |
+| blue Wi-Fi | Wi-Fi traffic |
+| blue phone | handset lifted |
+| blue power | 2.4 GHz Wi-Fi |
+| yellow power | 5 GHz Wi-Fi |
 
 ## 4. What this doesn't cover
 

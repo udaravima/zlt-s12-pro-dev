@@ -1,0 +1,23 @@
+#!/bin/sh
+# Test fake for modem-restart; touches no modem. Logs its argv to $FAKE_LOG like
+# the fake house-notify. What it does is in $FAKE_DIR:
+#   mr.hold    it waits as long as this file exists
+#   mr.result  "<res>|<lte>|<sms>": saved as last-result, as save_result() does
+#   mr.rc      its exit codes, one line for each run; the last line stays
+line=modem-restart
+for a in "$@"; do line="$line	$a"; done
+printf '%s\n' "$line" >> "$FAKE_LOG"
+while [ -e "$FAKE_DIR/mr.hold" ]; do sleep 0.05; done
+if [ -e "$FAKE_DIR/mr.result" ]; then
+	IFS='|' read -r res lte sms < "$FAKE_DIR/mr.result"
+	read -r up rest < "$HOUSECALL_UPTIME"
+	printf 'up=%s\nboot=%s\nkind=manual\nwho=manual\nres=%s\nlte=%s\nsms=%s\n' \
+		"${up%%.*}" "$(cat "$HOUSECALL_BOOTID")" "$res" "$lte" "$sms" > "$HOUSECALL_MRRESULT.new"
+	mv "$HOUSECALL_MRRESULT.new" "$HOUSECALL_MRRESULT"
+fi
+read -r rc < "$FAKE_DIR/mr.rc"
+if [ "$(wc -l < "$FAKE_DIR/mr.rc")" -gt 1 ]; then
+	sed 1d "$FAKE_DIR/mr.rc" > "$FAKE_DIR/mr.rc.new" && mv "$FAKE_DIR/mr.rc.new" "$FAKE_DIR/mr.rc"
+fi
+printf 'modem-restart ended %s\n' "$rc" >> "$FAKE_LOG"
+exit "$rc"

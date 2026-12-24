@@ -4,7 +4,8 @@
 # modemaudio: it prints READY 4242 and sleeps until killed. Every other call
 # (forward, push, shell kill, shell sha256sum, ...) logs and exits 0;
 # `forward` first sleeps $FAKE_ADB_SLEEP_FORWARD seconds when that is set;
-# `push` fails when $FAKE_ADB_FAIL_PUSH is set.
+# `push` fails when $FAKE_ADB_FAIL_PUSH is set. With $FAKE_ADB_SAY set,
+# modemaudio also prints that file once it exists.
 line=adb
 for a in "$@"; do line="$line	$a"; done
 printf '%s\n' "$line" >> "$FAKE_LOG"
@@ -21,6 +22,10 @@ shell)
 	case "$2" in
 	*/modemaudio)
 		printf 'READY 4242\n'
+		if [ -n "${FAKE_ADB_SAY:-}" ]; then
+			while [ ! -e "$FAKE_ADB_SAY" ]; do sleep 0.1; done
+			cat "$FAKE_ADB_SAY"
+		fi
 		exec sleep 1000000
 		;;
 	esac

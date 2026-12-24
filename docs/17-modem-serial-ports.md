@@ -13,7 +13,7 @@ channels. Each AT channel now has one job:
 
 | Router port | USB interface | On the modem | What it is | Used by |
 |---|---|---|---|---|
-| `ttyUSB0` | 08 | `ttyGS2` → atrouter channel 0 | AT commands | **people and tools** (`sms_tool`, manual AT) |
+| `ttyUSB0` | 08 | `ttyGS2` → atrouter channel 0 | AT commands | **`mobiled`**, the mobile line, since 2026-12-17 (doc 22). Before that: people and tools |
 | `ttyUSB1` | 09 | `ttyGS0` → engpc | modem diagnostics, binary | nobody |
 | `ttyUSB2` | 0a | `ttyGS1` → engpc | modem log stream, binary | nobody |
 
@@ -116,7 +116,8 @@ independent checks agree with it:
   reset the stock board script puts wwan on `ttyUSB0`, so keeping smsd off
   `ttyUSB0` means a reset without a backup can't recreate the clash.
 - **`ttyUSB0` for people and tools.** Read-only queries are safe while smsd
-  and wwan run.
+  and wwan run. *Update 2026-12-22: no longer true.* `mobiled` holds this port since
+  2026-12-17 (doc 22). A second reader can swallow the messages that announce a call. See §5.
 - *Update 2026-12-22:* the ModemManager service is now off (doc 23), and the
   port names are kept right after a modem restart by the USB hook there.
 - **ModemManager stays installed and `disabled`.** The 2026-10-02 decision
@@ -211,6 +212,10 @@ answered `+CREG: 0,…`. smsd stopped logging `+CREG` lines from then on.
 >    LTE is down, so a failed dial no longer waits for someone to notice.
 
 ## 5. Using a port by hand
+
+*Update 2026-12-22:* use **`ttyUSB3`** now, for one short question at a time, and never during a call, a modem
+restart or a dial (`ifstatus wwan | grep pending` must say `false`). `ttyUSB0` belongs to `mobiled`. So
+read `ttyUSB3` where the text and commands below say `ttyUSB0`.
 
 Use `ttyUSB0`. `sms_tool` (package `sms-tool`; it isn't in
 `scripts/router-packages.txt` yet) does one command and prints the reply:

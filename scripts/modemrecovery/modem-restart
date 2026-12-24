@@ -198,6 +198,20 @@ smsd_stop_and_wait() {
 	[ -z "$(pidof smsd 2>/dev/null)" ] || log_line "smsd still running 10 s after stop; continuing"
 }
 
+# save_result <kind> <who> <res> <lte> <sms>: the last restart, for a program that must not
+# trust the clock: running time and boot id say when. Renamed into place, never half there.
+save_result() {
+	local f="$MR_RUN/last-result" up boot n
+	up=$(sed -n '1s/^\([0-9][0-9]*\)[. ].*/\1/p' "$MR_PROC/uptime" 2>/dev/null)
+	boot=$(cat "$MR_PROC/sys/kernel/random/boot_id" 2>/dev/null)
+	if [ -n "$up" ] && [ -n "$boot" ] && n=$(mktemp "$MR_RUN/.last-result.XXXXXX" 2>/dev/null); then
+		{ printf 'up=%s\nboot=%s\nkind=%s\nwho=%s\nres=%s\nlte=%s\nsms=%s\n' \
+			"$up" "$boot" "$1" "$2" "$3" "$4" "$5" > "$n" && mv "$n" "$f"; } 2>/dev/null && return 0
+		rm -f "$n"
+	fi
+	log_line "can't write $f; the result of this restart is not kept"
+}
+
 restart_modem() { ( restart_body "$@" ); }
 
 restart_body() {
@@ -319,6 +333,7 @@ restart_body() {
 
 	{ printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(now)" "$kind" "$who" "$res" "$away" "$reason" >> "$MR_LOG"; } 2>/dev/null ||
 		log_line "can't write $MR_LOG; restart not recorded"
+	save_result "$kind" "$who" "$res" "$lte" "$sms"
 
 	case $res in
 		failed:vanish) todo="adb couldn't restart the modem; check adb devices on the router" ;;

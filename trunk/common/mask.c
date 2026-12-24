@@ -1,4 +1,5 @@
 #include "mask.h"
+#include <string.h>
 
 void mask_digits(const char *in, char *out, size_t n)
 {
@@ -17,4 +18,19 @@ void mask_digits(const char *in, char *out, size_t n)
 		in += run;
 	}
 	out[o] = 0;
+}
+
+void mask_keys(char *s)
+{
+	static const char *const before[] = { "DTMF ", "AT+VTS=", "dtmf=", "\"digit\":\"", "\"digit\": \"" };
+
+	for (size_t i = 0; i < sizeof before / sizeof *before; i++) {
+		for (char *p = s; (p = strstr(p, before[i])); ) {
+			p += strlen(before[i]);
+			size_t n = strcspn(p, " \"&;,");
+			if (!n) continue;
+			*p++ = '?';
+			memmove(p, p + n - 1, strlen(p + n - 1) + 1);
+		}
+	}
 }

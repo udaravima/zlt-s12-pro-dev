@@ -69,7 +69,8 @@ static bool quit;
 static bool stopping;          /* P44: SIGTERM came; finishing the queue first */
 static int64_t stop_dl = -1;
 
-/* ---- logging (R15: digit runs of 7+ masked; ids mt<seq>-… are too) ---- */
+/* ---- logging (R15: digit runs of 7+ masked; ids mt<seq>-… are too; pressed
+ * keys never shown) ---- */
 
 __attribute__((format(printf, 2, 3)))
 static void tlog(int prio, const char *fmt, ...)
@@ -80,6 +81,7 @@ static void tlog(int prio, const char *fmt, ...)
 	vsnprintf(raw, sizeof raw, fmt, ap);
 	va_end(ap);
 	mask_digits(raw, msg, sizeof msg);   /* masked text passes unchanged */
+	mask_keys(msg);
 	if (cfg.to_stderr) fprintf(stderr, "trunkd: %s\n", msg);
 	else syslog(prio, "%s", msg);
 }
@@ -123,6 +125,7 @@ static void dump(const uint8_t *data, size_t n)
 			raw[i] = data[i] == '\n' || data[i] == '\r' || !data[i] ? ' ' : (char)data[i];
 		raw[n] = 0;
 		mask_digits(raw, out, n + 1);   /* 1:1, so it fits */
+		mask_keys(out);                 /* never longer */
 		l = strlen(out);
 		out[l] = '\n';
 		fd = open(cfg.dump, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0600);

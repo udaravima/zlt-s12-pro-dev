@@ -57,9 +57,15 @@ with every wait running out, is about 10 minutes.
 | Stop automatic restarts | `uci set modemrecovery.main.auto=0; uci commit modemrecovery` |
 | Switch SMS off on purpose | `/etc/init.d/smstools3 disable; /etc/init.d/smstools3 stop`. A plain `stop` is undone within minutes |
 
-**Not possible yet:** restarting the modem from away. There is no SMS command and no LuCI button,
-so it needs a router shell (at home or over a VPN). If the modem never comes back, only a power
-cut helps: rebooting the router doesn't cut the modem's power.
+**From away** (built 2026-12-24, **not installed on the router yet**): ring the SIM number, press
+`880`, enter your PIN, press `1` and enter the PIN again (doc 27). At most once in 15 minutes. It
+can only help while calls get through, and it hasn't been tried on the router. Until it is installed,
+a restart needs a router shell (at home or over a VPN). There is no SMS command and no LuCI button.
+
+**A restart can fail, also one asked for from away.** If the modem never comes back, only a power
+cut helps: rebooting the router doesn't cut the modem's power. So 4G, calls and texts stay off
+until somebody at home switches the router's power off and on. The owner accepted that risk for the
+phone menu on 2026-12-24.
 
 ## 4. When it restarts the modem by itself
 

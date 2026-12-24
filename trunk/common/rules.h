@@ -9,6 +9,7 @@
 
 struct mt_conf {
 	bool enabled;
+	bool house_menu;       /* the phone menu; off unless the file says 1 */
 	char second[33];       /* SIP extension of the second phone, "" if none or rejected */
 	bool second_rejected;  /* the configured value failed ext_valid() */
 	char fibre[33];        /* netifd name of the fibre WAN */

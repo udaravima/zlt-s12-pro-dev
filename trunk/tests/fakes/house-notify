@@ -1,7 +1,11 @@
 #!/bin/sh
 # Test fake for house-notify. Logs its argv to $FAKE_LOG as one line: the name, then
-# each argument after a tab (so spaces inside an argument stay visible).
+# each argument after a tab (so spaces inside an argument stay visible). With $FAKE_DIR
+# set, hn.sleep there holds how long it takes, in seconds, and hn.rc its exit code.
 line=house-notify
 for a in "$@"; do line="$line	$a"; done
 printf '%s\n' "$line" >> "$FAKE_LOG"
+[ -n "$FAKE_DIR" ] || exit 0
+[ ! -e "$FAKE_DIR/hn.sleep" ] || sleep "$(cat "$FAKE_DIR/hn.sleep")"
+[ ! -e "$FAKE_DIR/hn.rc" ] || exit "$(cat "$FAKE_DIR/hn.rc")"
 exit 0

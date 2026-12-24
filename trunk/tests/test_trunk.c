@@ -1299,6 +1299,185 @@ T(direct_dial_timeout_fallback)
 	CHECK(req(&O, 4, "POST", "channels") && q(&O, 4, "endpoint", "Local/s@mobile-ring/n"));
 }
 
+/* ---- keys pressed while an 8XX extension connects ------------------- */
+
+/* An allow-listed caller has dialled ext, which now rings. No fresh(): the
+ * ids follow the call's seq, so it also starts a second call. */
+static void ring_direct(const char *ext)
+{
+	char em[40], line[16];
+
+	strcpy(C.direct_allow[0], "0700000001");
+	C.ndirect_allow = 1;
+	edge_up("idle", "fibre");
+	ed("RING 0700000001");
+	ed("ACTIVE");
+	snprintf(em, sizeof em, "mt%llu-em", (unsigned long long)TR.seq);
+	stasis_start(em, "AudioSocket/127.0.0.1:4580-00000001", "Up", "", 0, NULL, NULL);
+	for (; *ext; ext++) {
+		snprintf(line, sizeof line, "INDTMF %c", *ext);
+		ed(line);
+	}
+	CHECK(TR.st == TS_IN_RINGING);
+}
+
+/* Press keys while it rings: nothing goes out yet. */
+static void press(const char *keys)
+{
+	char line[16];
+	for (; *keys; keys++) {
+		snprintf(line, sizeof line, "INDTMF %c", *keys);
+		ed(line);
+		CHECK(O.n == 0);
+	}
+}
+
+static void ext_answers(void)
+{
+	char in[40];
+	snprintf(in, sizeof in, "mt%llu-in", (unsigned long long)TR.seq);
+	stasis_start(in, "Local/880@house-local-00000001;1", "Up", "", 1, "in", NULL);
+	CHECK(TR.st == TS_IN_BRIDGED);
+}
+
+/* The keys of the RQ_DTMF requests, in order; all must follow RQ_ADD. */
+static const char *keys_sent(void)
+{
+	static char buf[TRUNK_OUTS_MAX + 1];
+	int n = 0, added = 0;
+
+	for (int i = 0; i < O.n; i++) {
+		const struct tout *v = &O.v[i];
+		if (v->kind == TO_REST && v->tag == RQ_ADD) added = 1;
+		if (v->kind != TO_REST || v->tag != RQ_DTMF) continue;
+		CHECK(added);
+		CHECK(!strcmp(v->method, "POST") && strstr(v->uri, "-in/dtmf"));
+		CHECK(v->nq == 2 && !strcmp(v->q[0].name, "dtmf") && strlen(v->q[0].value) == 1);
+		buf[n++] = v->q[0].value[0];
+	}
+	buf[n] = 0;
+	return buf;
+}
+
+/* Every byte: the kept keys are PIN digits. */
+static int wiped(void)
+{
+	for (size_t i = 0; i < sizeof TR.early; i++)
+		if (TR.early[i]) return 0;
+	return 1;
+}
+
+T(early_keys_sent_after_answer)
+{
+	fresh();
+	ring_direct("880");
+	press("112233#");
+	ext_answers();
+	CHECK(!strcmp(keys_sent(), "112233#"));
+	CHECK(wiped());
+	ed("INDTMF 4");            /* a later key goes behind them */
+	CHECK(!strcmp(rest(&O, 0)->uri, "channels/mt1-in/dtmf") && q(&O, 0, "dtmf", "4"));
+	CHECK(wiped());
+
+	fresh();                   /* any 8XX, and '*' is a key */
+	ring_direct("811");
+	press("*5");
+	ext_answers();
+	CHECK(!strcmp(keys_sent(), "*5"));
+
+	fresh();                   /* not a key: ignored (edge_parse lets none through) */
+	ring_direct("880");
+	static const char *const not_keys[] = { "A", "", "12" };
+	for (int i = 0; i < 3; i++) {
+		struct edge_msg m = { .kind = E_INDTMF };
+		strcpy(m.a, not_keys[i]);
+		trunk_on_edge(&TR, &m, &C, &O);
+		CHECK(O.n == 0);
+	}
+	press("1");
+	ext_answers();
+	CHECK(!strcmp(keys_sent(), "1"));
+}
+
+T(early_keys_not_for_phones)
+{
+	/* "8#", "88#" and "119" start like 8XX or are no extension: the house rings */
+	static const char *const ext[] = { "100", "204", "119", "8#", "88#" };
+
+	for (size_t i = 0; i < sizeof ext / sizeof *ext; i++) {
+		fresh();
+		ring_direct(ext[i]);
+		press("12#");
+		CHECK(wiped());
+		ext_answers();
+		CHECK(!strcmp(keys_sent(), ""));
+	}
+
+	fresh();                   /* the normal ring */
+	edge_up("idle", "fibre");
+	ed("RING 0700000002");
+	press("12#");
+	CHECK(wiped());
+}
+
+T(early_keys_limit)
+{
+	fresh();
+	ring_direct("880");
+	press("123456789012");
+	ext_answers();
+	CHECK(!strcmp(keys_sent(), "123456789"));
+	/* the other outputs of the answer: safety cancel, two stops, bridge, add */
+	CHECK(O.n == 14 && nrest(&O) == 13);
+	CHECK(!syslog_has(&O, "output list full"));
+	CHECK(wiped());
+}
+
+T(early_hash_dropped)
+{
+	fresh();
+	ring_direct("880");
+	press("#12345678#");       /* '#' ends the dialling, the last one the PIN */
+	ext_answers();
+	CHECK(!strcmp(keys_sent(), "12345678#"));
+
+	fresh();                   /* only the very first key */
+	ring_direct("880");
+	press("##1");
+	ext_answers();
+	CHECK(!strcmp(keys_sent(), "#1"));
+}
+
+T(early_keys_forgotten)
+{
+	static const char *const how[] = { "END", "originate", "destroyed", "stasis end", "em gone",
+					   "safety", "ws", "edge" };
+
+	for (int i = 0; i < 8; i++) {
+		fresh();
+		ring_direct("880");
+		press("135790");
+		CHECK(!wiped());
+		switch (i) {
+		case 0: ed("END 16"); break;
+		case 1: failed(RQ_ORIGINATE, TR.seq); break;
+		case 2: chan_event(ARI_CHANNEL_DESTROYED, "mt1-in"); break;
+		case 3: chan_event(ARI_STASIS_END, "mt1-in"); break;
+		case 4: chan_event(ARI_CHANNEL_DESTROYED, "mt1-em"); break;
+		case 5: timer(TT_SAFETY); break;
+		case 6: ws_connected(); break;
+		case 7: edge_lost(); break;
+		}
+		if (TR.st != TS_NONE || !wiped()) fprintf(stderr, "  after %s\n", how[i]);
+		CHECK(TR.st == TS_NONE && wiped());
+
+		ring_direct("880");    /* the next call starts empty, '#' rule included */
+		press("#7");
+		ext_answers();
+		CHECK(!strcmp(keys_sent(), "7"));
+	}
+}
+
 int main(void)
 {
 	RUN(ring_originates);
@@ -1358,5 +1537,10 @@ int main(void)
 	RUN(direct_dial_extension);
 	RUN(direct_dial_toll_fraud_blocked);
 	RUN(direct_dial_timeout_fallback);
+	RUN(early_keys_sent_after_answer);
+	RUN(early_keys_not_for_phones);
+	RUN(early_keys_limit);
+	RUN(early_hash_dropped);
+	RUN(early_keys_forgotten);
 	return t_exit();
 }

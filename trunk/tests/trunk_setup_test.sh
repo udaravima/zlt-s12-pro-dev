@@ -28,9 +28,14 @@ cp "$HERE/fixtures/asterisk/ari.conf" "$HERE/fixtures/asterisk/websocket_client.
 grep -v -e '^#tryinclude extensions_mobiletrunk.conf$' -e 'mobile-line trunk' \
 	"$REPO/fxs/asterisk/extensions.conf" > "$TMP/seed/extensions.conf"
 cp "$TMP/seed/"*.conf "$A/"
-: > "$ROOT/usr/sbin/mobiled"; : > "$ROOT/usr/sbin/trunkd"
+: > "$ROOT/usr/sbin/mobiled"; : > "$ROOT/usr/sbin/trunkd"; : > "$ROOT/usr/sbin/housecall"
+MODS=$ROOT/usr/lib/asterisk/modules
+mkdir -p "$MODS"
+for m in func_shell func_strings func_channel func_callerid func_timeout app_audiosocket res_audiosocket; do
+	: > "$MODS/$m.so"
+done
 printf 'fake modemaudio\n' > "$ROOT/usr/share/mobiletrunk/modemaudio"
-for s in mobiled trunkd; do
+for s in mobiled trunkd housecall; do
 	cat > "$ROOT/etc/init.d/$s" <<STUB
 #!/bin/sh
 m=nomarker; [ -e "\$ROOT/etc/mobiletrunk.applied" ] && m=marker
@@ -58,6 +63,44 @@ check "0 push fails: no service or asterisk calls" sh -c "! grep -q -e '^init' -
 check "0 push fails: says modemaudio and nothing changed" sh -c "grep -q modemaudio '$TMP/o0' && grep -q 'nothing changed' '$TMP/o0'"
 : > "$FAKE_LOG"
 
+# --- 0b: 880 is the house menu's: apply refuses if the owner uses it already
+refuses() { # what, a pattern for the one line it says
+	S0=$(snap)
+	: > "$FAKE_LOG"
+	$TS apply >"$TMP/o0" 2>&1; rc=$?
+	check "$1: refused" test $rc -ne 0
+	check "$1: nothing changed" test "$S0" = "$(snap)"
+	check "$1: no modem, service or asterisk calls" test ! -s "$FAKE_LOG"
+	check "$1: says so in one line" sh -c "test \$(wc -l < '$TMP/o0') = 1 && grep -q '$2.*; nothing changed' '$TMP/o0'"
+}
+while IFS= read -r l; do
+	printf '[house-local]\nexten => 810,1,Hangup()\n%s\n' "$l" > "$A/extensions_local.conf"
+	refuses "0b '$l'" 'extensions_local.conf.* 880'
+done <<'LINES'
+exten => 880,1,Answer()
+exten=880,1,Answer()
+  EXTEN	=>	880 , 1 , Answer()
+exten => 880/0700000001,1,Answer()
+exten => _880,1,Answer()
+exten => 880,hint,PJSIP/201
+LINES
+rm "$A/extensions_local.conf"
+cp "$A/extensions.conf" "$TMP/ext"
+printf '[mine]\nexten => 880,1,Answer()\n' >> "$A/extensions.conf"
+refuses "0b in extensions.conf" '/extensions.conf.* 880'
+cat "$TMP/ext" > "$A/extensions.conf"
+# --- 0c: a rebuilt router can lack one of Asterisk's modules
+for m in func_shell func_strings func_channel func_callerid func_timeout app_audiosocket res_audiosocket; do
+	mv "$MODS/$m.so" "$TMP/"
+	refuses "0c no $m" "$m.so.*slic-asterisk-setup"
+	mv "$TMP/$m.so" "$MODS/"
+done
+# neither of these is 880; the first apply runs with this file in place
+printf '[house-local]\n; exten => 880,1,Answer()\nexten => 8801,1,Hangup()\nexten => _8XX,1,Hangup()\n same => n,Goto(880,1)\n' \
+	> "$TMP/seed/extensions_local.conf"
+cp "$TMP/seed/extensions_local.conf" "$A/"
+: > "$FAKE_LOG"
+
 # --- 1: first apply
 $TS apply >"$TMP/out" 2>&1; rc=$?
 check "1 apply exits 0" test $rc -eq 0
@@ -83,13 +126,15 @@ for p in "$P1" "$P2"; do
 done
 check "1 backups made" sh -c "cmp -s '$ROOT/root/mobiletrunk-backup/ari.conf' '$TMP/seed/ari.conf' && cmp -s '$ROOT/root/mobiletrunk-backup/extensions.conf' '$TMP/seed/extensions.conf'"
 check "1 modemaudio pushed and made executable" sh -c "grep -q '^adb	push' '$FAKE_LOG' && grep -q '^adb	shell	chmod	755' '$FAKE_LOG'"
-check "1 services enabled and restarted" sh -c "grep -q '^init mobiled enable' '$FAKE_LOG' && grep -q '^init trunkd restart' '$FAKE_LOG'"
+for s in mobiled trunkd housecall; do
+	check "1 $s enabled and restarted, the marker there before" sh -c "grep -q '^init $s enable marker\$' '$FAKE_LOG' && grep -q '^init $s restart marker\$' '$FAKE_LOG'"
+	check "1 status shows $s" grep -q "^$s: running" "$TMP/out"
+done
 check "1 asterisk reloads, in order" sh -c "grep '^asterisk' '$FAKE_LOG' | tr '\t' ' ' | tr '\n' '|' | grep -q 'dialplan reload|asterisk -rx module reload res_websocket_client.so|asterisk -rx module reload res_ari.so'"
 check "1 chgrp asterisk called" grep -q '^chgrp	asterisk' "$FAKE_LOG"
 check "1 apply prints status" grep -qi mobiled "$TMP/out"
 check "1 modemaudio pushed before any config is written" sh -c "grep -n -e '^adb	push' -e '^chgrp' '$FAKE_LOG' | head -n 1 | grep -q 'adb	push'"
 check "1 applied marker written" test -f "$ROOT/etc/mobiletrunk.applied"
-check "1 marker there before the services start" sh -c "grep -q '^init mobiled restart marker\$' '$FAKE_LOG' && grep -q '^init trunkd restart marker\$' '$FAKE_LOG'"
 check "1 status shows the dialplan include" grep -q '^dialplan include: present' "$TMP/out"
 check "1 status reads the whole log (ubox logread keeps only the last -e)" sh -c "grep -q '^logread\$' '$FAKE_LOG' && ! grep -q '^logread	' '$FAKE_LOG'"
 
@@ -138,21 +183,25 @@ check "4 off output has the restart hint" grep -q 'core restart gracefully' "$TM
 check "4 asterisk never asked to restart" test "$(grep '^asterisk' "$FAKE_LOG" | grep -c restart)" = 0
 check "4 dialplan reloaded" sh -c "grep '^asterisk' '$FAKE_LOG' | grep -q 'dialplan reload'"
 check "4 generated file gone" test ! -e "$A/extensions_mobiletrunk.conf"
-for f in ari.conf websocket_client.conf extensions.conf; do
+for f in ari.conf websocket_client.conf extensions.conf extensions_local.conf; do
 	check "4 $f back to its original" cmp -s "$A/$f" "$TMP/seed/$f"
 done
-check "4 services stopped and disabled" sh -c "grep -q '^init mobiled stop' '$FAKE_LOG' && grep -q '^init trunkd disable' '$FAKE_LOG'"
 check "4 applied marker removed" test ! -e "$ROOT/etc/mobiletrunk.applied"
-check "4 marker gone before the services stop" sh -c "grep -q '^init mobiled stop nomarker\$' '$FAKE_LOG' && grep -q '^init trunkd stop nomarker\$' '$FAKE_LOG'"
+for s in mobiled trunkd housecall; do
+	check "4 $s stopped and disabled, the marker gone before" sh -c "grep -q '^init $s stop nomarker\$' '$FAKE_LOG' && grep -q '^init $s disable' '$FAKE_LOG'"
+done
 
 # --- 4b: missing binaries refuse
-rm "$ROOT/usr/sbin/trunkd"
-S1=$(snap)
-$TS apply >/dev/null 2>&1; rc=$?
-check "4b missing trunkd: refuses, changes nothing" sh -c "test $rc -ne 0 && test '$S1' = \"\$(cd '$ROOT' && find . -type f | sort | while read -r f; do cksum \"\$f\"; done)\""
+for s in trunkd housecall; do
+	rm "$ROOT/usr/sbin/$s"
+	S1=$(snap)
+	$TS apply >/dev/null 2>&1; rc=$?
+	check "4b missing $s: refuses" test $rc -ne 0
+	check "4b missing $s: nothing changed" test "$S1" = "$(snap)"
+	: > "$ROOT/usr/sbin/$s"
+done
 
 # --- 4c: status runs and masks long digit runs
-: > "$ROOT/usr/sbin/trunkd"
 mkdir -p "$ROOT/srv/log/mobiletrunk"
 printf 'a,0700000001,out\nb,0700000002,in\n' > "$ROOT/srv/log/mobiletrunk/calls.csv"
 $TS status >"$TMP/out" 2>&1; rc=$?

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the mobile-line trunk package into trunk/build/:
 #   modemaudio   (ARM, static, runs on the modem; shipped inside the package)
-#   mobiletrunk-*.apk  (mobiled, trunkd, trunk-setup, init/hotplug, modemaudio)
+#   mobiletrunk-*.apk  (mobiled, trunkd, housecall and its voice, trunk-setup, init/hotplug, modemaudio)
 #
 # Prereqs: OpenWrt SDK 25.12.6 ramips/mt7621 at $SDK, arm-linux-gnueabihf-gcc,
 # and `sh trunk/modemaudio/fetch-tinyalsa.sh` run once.
@@ -21,7 +21,7 @@ make -C "$HERE" test
 # --- 3. modemaudio for the modem (ARM, static). -U_TIME_BITS/-U_FILE_OFFSET_BITS
 # keep 32-bit time and file offsets: the modem's old kernel rejects the 64-bit ALSA ioctls.
 arm-linux-gnueabihf-gcc -std=gnu11 -Wall -Wextra -Os -s -static -U_TIME_BITS -U_FILE_OFFSET_BITS \
-	-I"$TA/include" -I"$HERE/modemaudio" -o "$OUT/modemaudio" "$HERE/modemaudio/modemaudio.c" "$HERE/modemaudio/dtmf.c" \
+	-I"$TA/include" -I"$HERE/modemaudio" -o "$OUT/modemaudio" "$HERE/modemaudio/modemaudio.c" "$HERE/modemaudio/dtmf.c" "$HERE/modemaudio/keylog.c" \
 	"$TA/src/pcm.c" "$TA/src/pcm_hw.c" "$TA/src/limits.c" "$TA/src/mixer.c" "$TA/src/mixer_hw.c" \
 	"$HERE/modemaudio/stub.c" -lm
 echo "built modemaudio: $(file -b "$OUT/modemaudio" | cut -d, -f1-2)"
@@ -58,5 +58,5 @@ apk=$(ls -t $apks | head -n 1)
 cp "$apk" "$OUT/"
 echo "package $(basename "$apk")"
 echo "install on the router: scp -O $OUT/mobiletrunk-*.apk root@ROUTER:/tmp/ && ssh root@ROUTER 'apk add --allow-untrusted /tmp/mobiletrunk-*.apk'"
-echo "then, with no call active: /etc/init.d/mobiled restart; /etc/init.d/trunkd restart   (an upgrade keeps the old programs running)"
-echo "first install only: trunk-setup apply   (and set the emergency list / enabled in /etc/config/mobiletrunk)"
+echo "then, with no call active: trunk-setup apply   (an upgrade keeps the old programs running and the old dialplan; this renews both)"
+echo "before the first apply: set the emergency list / enabled in /etc/config/mobiletrunk"

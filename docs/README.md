@@ -47,6 +47,19 @@ The project outgrew its original goal. Timeline of scope:
 16. **Modem recovery** — SMS survives a modem restart, and the router restarts
    a stuck modem by itself: safely, never during a call, at most 3 times a
    day (doc 23).
+17. **Call your house** — ring the SIM number, press 880 and a PIN, hear how
+   the house is doing and restart the modem (doc 27, code in `trunk/housecall/`).
+   Built and tested on the PC, **not installed on the router yet**.
+
+## Current state: call your house (2026-12-24, built, not installed)
+
+- The menu, its voice, its settings box and its tests exist in the code. Nothing
+  of the menu is on the router.
+- Not tried: the menu over 4G, a restart asked for by phone, a second caller.
+  Long key presses over 4G are unproven.
+- To install: doc 27 §4.1. **Before any OpenWrt upgrade:** doc 27 §5.2.
+- SIP phones must end numbers with `#` until `slic-fxs` r8 is on the router
+  (doc 22 §3).
 
 ## Current state: modem recovery and LTE (2026-12-22, live)
 
@@ -66,7 +79,7 @@ The project outgrew its original goal. Timeline of scope:
   comes, check that line first (doc 23 §7).
 - **Still open:** a text *sent* from the router can cut the LTE session for up to 10 minutes
   (doc 23 §9). Restarting the modem needs a router shell; there is no SMS command or LuCI
-  button yet.
+  button. *Update 2026-12-24:* a restart by phone is built, not installed (doc 27).
 
 ## Current state: mobile line (2026-12-17, live)
 
@@ -419,6 +432,7 @@ there. 5 and 6 are open, and nothing needs them now):
 | `18-lte-failover.md` | LTE as the fibre's backup: how route costs and PPPoE's keepalive do the switch, the failback hook, the simulated-cut test and its timings (router and LAN), limits (ISP-side failures, slow LTE, inbound, data use), why not mwan3 yet |
 | `22-mobile-line.md` | Mobile line: the router's SIM as a line of the house phone system (`mobiled`, `trunkd`, `modemaudio`): ringing, dialling rules and toll-fraud guards, direct-dial extensions, settings, call log, troubleshooting |
 | `23-modem-recovery.md` | Modem recovery: why a modem restart killed SMS, the USB hook and `modem-restart`, when the router restarts the modem by itself and the limits, settings and mails, install and rollback, LTE measurements (SMS on LTE, speed, APN), live tests |
+| `27-call-your-house.md` | Call your house: ring the SIM number, status by voice and a modem restart with a PIN: family how-to, setup, what every sentence means, what happens when things break, history and logs, limits |
 | `debrief.md` | From-the-beginning briefing: status, stories, decisions, open items |
 
 ## Artifacts
