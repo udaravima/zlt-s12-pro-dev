@@ -1,0 +1,57 @@
+/* Polaris, the second look: the polarbear theme under a real night sky.
+ *
+ * The pole star is the tip of the Little Bear's tail; Orion goes round it with all the others.
+ * Night is the sky itself, in the colours its stars have: Betelgeuse marks where you are, Rigel
+ * is on the strong buttons. Day is the same sky as a printed star atlas: dark dots on pale paper.
+ *
+ * Everything not mentioned here comes from the polarbear theme. The sky is drawn by sky.js. */
+@import url("../polarbear/cascade.css");
+
+:root {
+	--water: #dbe4f3; --floe: #fcfdff; --melt: #e9eef8; --ink: #17204a; --lead: #4c5885; --line: #d2daec;
+	--sun: #c4491c; --on-sun: #fff; --ok: #1c6b50; --bad: #a3203f;
+	--strong: #24326e; --on-strong: #fcfdff; --coat: #fcfdff; --coat-edge: #e9eef8; --shade: rgba(23, 32, 74, .5);
+	--big: 16px; --small: 4px; --crack: 12px;	/* plates with sky between them, not one sheet */
+	--background-color-h: 220; --background-color-s: 60%; --background-color-l: 99%;
+	--text-color-h: 229; --text-color-s: 53%; --text-color-l: 19%;
+	--border-color-h: 222; --border-color-s: 41%; --border-color-l: 100%;
+	--dust: #4f6fb8; --haze: 150 176 226; --haze-most: .6; --figure: #b23a5a; --figure-name: #8c2947;
+	--star-blue: #17204a; --star-white: #17204a; --star-sun: #17204a; --star-red: #17204a;
+}
+:root[data-darkmode="true"] {
+	--water: #080d1f; --floe: #131a36; --melt: #1f284c; --ink: #edf0fa; --lead: #a3aed4; --line: #293259;
+	--sun: #ffa36e; --on-sun: #2a1000; --ok: #7fd4b0; --bad: #ff8f97;
+	--strong: #c0d3ff; --on-strong: #0b1229; --coat: #edf0fa; --coat-edge: #1f284c; --shade: rgba(2, 4, 12, .7);
+	--background-color-h: 228; --background-color-s: 48%; --background-color-l: 14%;
+	--text-color-h: 226; --text-color-s: 57%; --text-color-l: 95%;
+	--border-color-h: 229; --border-color-s: 37%; --border-color-l: 14%;
+	--dust: #a9bdf2; --haze: 92 118 196; --haze-most: .34; --figure: #8fa6e8; --figure-name: #c3cff5;
+	--star-blue: #b4cbff; --star-white: #f2f5ff; --star-sun: #ffe3bd; --star-red: #ffae7c;
+}
+:is(input, select, textarea, button, .btn, .cbi-button, .cbi-dropdown, .cbi-select, .item) { --focus-color-rgb: 196, 73, 28 !important; }
+:root[data-darkmode="true"] :is(input, select, textarea, button, .btn, .cbi-button, .cbi-dropdown, .cbi-select, .item) { --focus-color-rgb: 255, 163, 110 !important; }
+
+/* the canvas lies under everything and takes no clicks */
+#sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; will-change: transform; }
+html { background: var(--water); } body { background: none; }
+
+/* the bear at the top of the menu sits on the pole: the sky turns around it */
+.home .names, #topmenu, #links, main h2, .cbi-map-descr, footer, .skynote, .signin h1, .signin label { text-shadow: 0 0 2px var(--water), 0 0 3px var(--water), 0 0 4px var(--water), 0 0 7px var(--water); }
+.mark .dot { fill: #0b1229; } :root:not([data-darkmode="true"]) .mark .coat { fill: var(--strong); } :root:not([data-darkmode="true"]) .mark .dot { fill: var(--floe); }
+
+/* the save bar lets the sky through; its buttons have their own ground */
+.cbi-page-actions { background: none; }
+
+/* sign in: the form on the left, the star wheel on the right */
+.signin { background: none; grid-template: 1fr auto / minmax(0, 1fr); touch-action: pinch-zoom; user-select: none; cursor: grab; }
+.turning, .turning * { cursor: grabbing !important; }
+.signin form { margin: auto 0 auto clamp(28px, 9vw, 170px); cursor: auto; user-select: text; }
+.signin input { background: color-mix(in srgb, var(--melt) 88%, transparent); }
+.bear { display: none; }
+.skynote { justify-self: end; margin: 0; padding: 0 26px 20px; color: var(--lead); font-size: .93rem; }
+@media (max-width: 860px) {
+	.signin { grid-template-rows: auto 1fr; } .signin form { margin: 0 auto; padding-top: 34px; }
+	.skynote { align-self: end; justify-self: center; padding-bottom: 12px; }
+}
+@media (max-height: 480px) { .signin { touch-action: auto; } }	/* a phone on its side must be able to scroll */
+@media print { #sky { display: none; } }

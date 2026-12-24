@@ -1,0 +1,37 @@
+{#
+ Sign-in page of the polarbear theme. A plain form: it works without JavaScript.
+ Field names and the failed-login test are LuCI's (see themes/bootstrap/sysauth.ut).
+-#}
+
+{%
+	import { cursor } from 'uci';
+	const boardinfo = ubus.call('system', 'board');
+	const network = cursor().get('luci', 'polarbear', 'network');
+	include('header', { blank_page: true });
+%}
+
+<div class="signin">
+	<form method="post">
+		<h1>{{ striptags(split(boardinfo.hostname ?? '?', '.')[0]) }}</h1>
+		{% if (network): %}<p>{{ entityencode(network) }}</p>{% endif %}
+		{% if (fuser): %}
+		<div class="alert-message error" role="alert">{{ _('Invalid username and/or password! Please try again.') }}</div>
+		{% endif %}
+		<label for="luci_username">{{ _('Username') }}</label>
+		<input name="luci_username" id="luci_username" type="text" autocomplete="username" autocapitalize="none" value="{{ entityencode(duser, true) }}">
+		<label for="luci_password">{{ _('Password') }}</label>
+		<input name="luci_password" id="luci_password" type="password" autocomplete="current-password" placeholder=" " autofocus>
+		<button class="btn cbi-button-positive important">{{ _('Log in') }}</button>
+	</form>
+	{% if (match(media, /polaris$/)): %}
+	<p class="skynote" data-at="{{ _('The sky on %s') }}">{{ _('The sky right now. Drag to turn it.') }}</p>
+	{% endif %}
+	<svg class="bear" viewBox="0 0 760 330" aria-hidden="true">
+		<path class="edge" d="M0 330C60 268 120 214 196 176c-22-28-24-72 6-94 32-24 76-10 92 22 28-8 56-12 86-12s58 4 86 12c16-32 60-46 92-22 30 22 28 66 6 94 76 38 136 92 196 154z"/>
+		<path class="coat" d="M8 334C70 274 126 222 206 182c-26-28-26-70 0-90 30-22 68-8 82 24 28-10 60-14 92-14s64 4 92 14c14-32 52-46 82-24 26 20 26 62 0 90 80 40 136 92 198 152z"/>
+		<circle class="dot eye" cx="316" cy="190" r="11"/><circle class="dot eye" cx="444" cy="190" r="11"/>
+		<path class="muzzle" d="M296 262c14-26 46-42 84-42s70 16 84 42"/><path class="dot" d="M380 290c-9 0-31-15-31-30 0-13 14-20 31-20s31 7 31 20c0 15-22 30-31 30z"/><path class="muzzle" d="M380 292v18"/>
+	</svg>
+</div>
+
+{% include('footer', { blank_page: true }) %}

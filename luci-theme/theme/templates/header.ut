@@ -1,0 +1,119 @@
+{#
+ Copyright 2008 Steven Barth <steven@midlink.org>
+ Copyright 2012 David Menting <david@nut-bolt.nl>
+ Copyright 2008-2022 Jo-Philipp Wich <jo@mein.io>
+ Licensed to the public under the Apache License 2.0.
+
+ polarbear: this is luci-theme-bootstrap's header with another frame around it.
+ It serves all looks (polarbear, Polaris, Black Forest): LuCI says which one in "media".
+ Two optional settings, read from /etc/config/luci (section "polarbear"):
+   network   a name shown under the host name
+   links     the internet links to show, best first: "<interface>=<label>"
+-#}
+
+{%
+	import { getuid, getspnam } from 'luci.core';
+	import { cursor } from 'uci';
+	import { stat } from 'fs';
+
+	const boardinfo = ubus.call('system', 'board');
+	const name = split(boardinfo.hostname ?? '?', '.')[0];	/* "polarbear", not the whole address */
+	const uci = cursor();
+	const network = uci.get('luci', 'polarbear', 'network');
+	let links = uci.get('luci', 'polarbear', 'links') ?? [];
+	if (type(links) != 'array') links = [ links ];
+	const sky = stat(`/www${media}/sky.js`), forest = stat(`/www${media}/forest.js`);
+
+	http.prepare_content('text/html; charset=UTF-8');
+-%}
+
+<!DOCTYPE html>
+<html lang="{{ dispatcher.lang }}">
+	<head>
+		<meta charset="utf-8">
+		<title>{{ striptags(`${name}${dispatched?.title ? ` | ${_(dispatched.title)}` : ''}`) }}</title>
+		<script>
+			/* before the first paint: the choice made in the menu, or else the device's setting */
+			(function() {
+				var root = document.documentElement, media = matchMedia('(prefers-color-scheme: dark)');
+				window.polarbearMode = function(set) {
+					try { if (set) localStorage.setItem('polarbear.mode', set); var m = localStorage.getItem('polarbear.mode'); } catch (e) { }
+					m = m || 'auto';
+					root.setAttribute('data-darkmode', m == 'night' || (m == 'auto' && media.matches));
+					return m;
+				};
+				media.addEventListener('change', function() { polarbearMode(); });
+				polarbearMode();
+			})();
+		</script>
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<meta name="darkreader-lock">
+		<link rel="preload" href="/luci-static/polarbear/SchibstedGrotesk.woff2" as="font" type="font/woff2" crossorigin>
+		<link rel="stylesheet" href="{{ media }}/cascade.css?v={{ stat(`/www${media}/cascade.css`)?.mtime }}">
+		<link rel="icon" href="/luci-static/polarbear/logo.svg" sizes="any">
+		{% if (sky): /* the Polaris look */ %}
+		<script defer src="{{ media }}/sky-data.js?v={{ sky.mtime }}"></script>
+		<script defer src="{{ media }}/sky.js?v={{ sky.mtime }}"></script>
+		{% endif %}
+		{% if (forest): /* the Black Forest look */ %}
+		<script defer src="{{ media }}/forest.js?v={{ forest.mtime }}"></script>
+		{% endif %}
+		{% if (node?.css): %}
+		<link rel="stylesheet" href="{{ resource }}/{{ node.css }}">
+		{% endif %}
+		{% if (css): %}
+		<style title="text/css">{{ css }}</style>
+		{% endif %}
+		<script src="{{ dispatcher.build_url('admin/translations', dispatcher.lang) }}"></script>
+		<script src="{{ resource }}/cbi.js?v={{ version.luciversion }}"></script>
+	</head>
+
+	<body class="lang_{{ dispatcher.lang }} {{ entityencode(striptags(node?.title ?? ''), true) }}" data-page="{{ entityencode(join('-', ctx.request_path), true) }}">
+		{% if (!blank_page): %}
+		<header class="rail">
+			<div class="brandrow">
+				<a class="home" href="/">
+					<svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path class="coat" d="M20 6c3 0 5.600.4 8 1.300C29.500 4.200 34 3 36.600 5.800c2.400 2.600 1.700 6.300-.6 8.200C37.300 16.500 38 19.300 38 22c0 9-8 15-18 15S2 31 2 22c0-2.700.7-5.500 2-8C1.700 12.100 1 8.400 3.400 5.800 6 3 10.500 4.200 12 7.300 14.400 6.400 17 6 20 6z"/><circle class="dot" cx="12.500" cy="19" r="2.300"/><circle class="dot" cx="27.500" cy="19" r="2.300"/><path class="dot" d="M20 30.500c-1.500 0-4.800-2.300-4.800-4.600 0-2 2.200-3.100 4.800-3.100s4.800 1.100 4.800 3.100c0 2.300-3.300 4.600-4.800 4.600z"/></svg>
+					<span class="names"><b>{{ striptags(name) }}</b>{% if (network): %}<span>{{ entityencode(network) }}</span>{% endif %}</span>
+				</a>
+				<button type="button" class="btn" id="menubutton" aria-expanded="false" aria-controls="topmenu">{{ _('Menu') }}</button>
+			</div>
+			<nav id="topmenu" aria-label="{{ _('Menu') }}"></nav>
+			{% if (length(links)): %}
+			<ul id="links" data-links="{{ entityencode(join('\n', links), true) }}" hidden></ul>
+			{% endif %}
+		</header>
+
+		<main>
+		<div id="indicators"></div>
+
+		<div id="maincontent" class="container">
+			{% if (getuid() == 0 && getspnam('root')?.pwdp === ''): %}
+				<div class="alert-message warning">
+					<h4>{{ _('No password set!') }}</h4>
+					<p>{{ _('There is no password set on this router. Please configure a root password to protect the web interface.') }}</p>
+					{% if (dispatcher.lookup("admin/system/admin")): %}
+					  <div class="right"><a class="btn" href="{{ dispatcher.build_url("admin/system/admin") }}">{{ _('Go to password configuration...') }}</a></div>
+					{% endif %}
+				</div>
+			{% endif %}
+
+			{% if (boardinfo.rootfs_type == "initramfs"): %}
+				<div class="alert-message warning">
+					<h4>{{ _('System running in recovery (initramfs) mode.') }}</h4>
+					<p>{{ _('No changes to settings will be stored and are lost after rebooting. This mode should only be used to install a firmware upgrade') }}</p>
+					{% if (dispatcher.lookup("admin/system/flash")): %}
+					  <div class="right"><a class="btn" href="{{ dispatcher.build_url("admin/system/flash") }}">{{ _('Go to firmware upgrade...') }}</a></div>
+					{% endif %}
+				</div>
+			{% endif %}
+
+			<noscript>
+				<div class="alert-message warning">
+					<h4>{{ _('JavaScript required!') }}</h4>
+					<p>{{ _('You must enable JavaScript in your browser or LuCI will not work properly.') }}</p>
+				</div>
+			</noscript>
+
+			<div id="tabmenu" style="display:none"></div>
+		{% endif %}

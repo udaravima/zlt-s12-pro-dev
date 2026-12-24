@@ -1,0 +1,72 @@
+/* Black Forest, the third look: the polarbear theme with a forest at night above it.
+ *
+ * Night is a forest as a laser scanner would record it: every tree a cloud of dots, and a warm light
+ * where your pointer is. Day is the same forest in fog. The lamp's colour marks where you are and
+ * what to press. Everything not mentioned here comes from the polarbear theme; forest.js draws. */
+@import url("../polarbear/cascade.css");
+
+:root {
+	--water: #d5e0dd; --floe: #f5f8f6; --melt: #e2ebe7; --ink: #13282a; --lead: #48625f; --line: #c6d5d0;
+	--sun: #a84f0c; --on-sun: #fff; --ok: #1d6b46; --bad: #a32d1c;
+	--strong: #a84f0c; --on-strong: #fff; --coat: #fbfdfc; --coat-edge: #e2ebe7; --shade: rgba(19, 40, 42, .5);
+	--big: 4px; --small: 4px; --crack: 10px;
+	--background-color-h: 140; --background-color-s: 18%; --background-color-l: 97%;
+	--text-color-h: 185; --text-color-s: 38%; --text-color-l: 12%;
+	--border-color-h: 160; --border-color-s: 15%; --border-color-l: 100%;
+	--strip: 230px;
+}
+:root[data-darkmode="true"] {
+	--water: #050c0c; --floe: #0c1a19; --melt: #14302b; --ink: #e4efe9; --lead: #93aea5; --line: #21403a;
+	--sun: #ffc37a; --on-sun: #2a1700; --ok: #8fd3a4; --bad: #ff9a8a;
+	--strong: #ffc37a; --on-strong: #2a1700; --coat: #e4efe9; --coat-edge: #14302b; --shade: rgba(0, 4, 4, .7);
+	--background-color-h: 176; --background-color-s: 37%; --background-color-l: 7%;
+	--text-color-h: 147; --text-color-s: 26%; --text-color-l: 92%;
+	--border-color-h: 168; --border-color-s: 32%; --border-color-l: 7%;
+}
+:is(input, select, textarea, button, .btn, .cbi-button, .cbi-dropdown, .cbi-select, .item) { --focus-color-rgb: 168, 79, 12 !important; }
+:root[data-darkmode="true"] :is(input, select, textarea, button, .btn, .cbi-button, .cbi-dropdown, .cbi-select, .item) { --focus-color-rgb: 255, 195, 122 !important; }
+
+/* the canvas lies under everything and takes no clicks */
+html { background: var(--water); } body { background: none; position: relative; }
+#forest { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; opacity: 0; transition: opacity .5s; }
+#forest.on { opacity: 1; }
+
+/* a page: the forest is a strip at the top. It fades into the page, and behind the name into the dark */
+body:not(:has(> .signin)) #forest { position: absolute; height: var(--strip); }
+body:not(:has(> .signin)):has(#forest)::after {
+	content: ""; position: absolute; inset: 0 0 auto; height: calc(var(--strip) + 1px); z-index: -1; pointer-events: none;
+	background: linear-gradient(transparent 55%, var(--water)), linear-gradient(90deg, var(--water) 90px, transparent 420px);
+}
+body:has(#forest) main { padding-top: calc(var(--strip) - 62px); }
+.mark .dot { fill: #0b1616; } :root:not([data-darkmode="true"]) .mark .coat { fill: var(--ink); } :root:not([data-darkmode="true"]) .mark .dot { fill: var(--floe); }
+
+/* sign in: the form on the left, the clearing with the bear on the right */
+.signin { background: none; grid-template: 1fr / minmax(0, 1fr); position: relative; }
+.signin form { margin: auto 0 auto clamp(28px, 9vw, 150px); }
+.signin h1 { font-size: clamp(2.5rem, 4.4vw, 3.6rem); font-weight: 750; }
+.signin input { background: color-mix(in srgb, var(--floe) 90%, transparent); }
+.signin .bear { display: none; }
+[data-scene="tree"] .signin { cursor: grab; user-select: none; touch-action: pan-y pinch-zoom; } [data-scene="tree"] .signin form { cursor: auto; user-select: text; }
+
+/* tabs can lie over trees or the bear: they get their own ground */
+body:has(#forest) #tabmenu .tabs:first-child > li:not(.active) { background: color-mix(in srgb, var(--floe) 78%, transparent); }
+
+/* the choices */
+.looks { display: flex; align-items: center; gap: 8px; margin: 0 0 0 auto; } .looks > * { margin: 0; }
+.forestbox { position: relative; margin: 0; }
+.signin .forestbox { position: absolute; right: clamp(14px, 3vw, 36px); bottom: 20px; cursor: auto; }
+.forestbox summary { list-style: none; cursor: pointer; padding: 7px 14px; border-radius: 10px; line-height: 1.4; color: var(--ink); background: color-mix(in srgb, var(--floe) 86%, transparent); }
+.forestbox summary::-webkit-details-marker { display: none; }
+.forestbox > div { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 40; width: 290px; max-width: calc(100vw - 28px); display: grid; gap: 8px; padding: 16px 18px; background: var(--floe); color: var(--ink); border-radius: var(--big); box-shadow: 0 10px 40px var(--shade); font-size: .95rem; }
+.forestbox label, .signin .forestbox label { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; align-items: center; margin: 0; padding: 0; font-weight: 400; line-height: 1.3; }
+.forestbox label > * { margin: 0; padding-block: 0; float: none; } .forestbox select { width: 100%; min-width: 0; height: 38px; }
+.forestbox p { margin: 0; color: var(--lead); font-size: .87rem; line-height: 1.4; } .forestbox p:empty { display: none; }
+
+@media (max-height: 700px) { :root, :root[data-darkmode="true"] { --strip: 150px; } }
+@media (max-width: 860px) {
+	:root, :root[data-darkmode="true"] { --strip: 190px; }
+	header.rail { min-height: 0; } body:has(#forest) main { padding-top: 60px; }
+	body:not(:has(> .signin)):has(#forest)::after { background: linear-gradient(transparent 55%, var(--water)), linear-gradient(90deg, var(--water) 60px, transparent 260px); }
+	.signin { align-items: start; } .signin form { margin: 0 auto; padding-top: 34px; }
+}
+@media print { #forest, .forestbox { display: none; } body:has(#forest) main { padding-top: 0; } }

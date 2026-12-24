@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Three looks for LuCI</title>
+<style>
+@font-face { font-family: "Schibsted Grotesk"; font-weight: 400 900; font-display: swap; src: url(luci-static/polarbear/SchibstedGrotesk.woff2) format("woff2"); }
+:root { --water: #cbdade; --floe: #fafbf8; --ink: #0e2a35; --lead: #3e5b66; --sun: #e8963a; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root { --water: #06151b; --floe: #10272f; --ink: #e4edec; --lead: #94b0b8; --sun: #f0a850; color-scheme: dark; } }
+* { box-sizing: border-box; } body { margin: 0; background: var(--water); color: var(--ink); font: 400 17px/1.55 "Schibsted Grotesk", system-ui, sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: clamp(36px, 7vw, 84px) 22px 60px; } h1 { font-size: clamp(2.2rem, 5.4vw, 3.8rem); line-height: 1.04; letter-spacing: -.03em; font-weight: 750; margin: 0 0 14px; } p { max-width: 62ch; margin: 0 0 14px; }
+a { color: inherit; text-decoration-color: var(--sun); text-decoration-thickness: 2px; text-underline-offset: 3px; } :focus-visible { outline: 3px solid var(--sun); outline-offset: 3px; }
+article { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 14px 34px; align-items: center; margin-top: 44px; } article img { display: block; width: 100%; height: auto; border-radius: 10px; } h2 { font-size: 1.7rem; letter-spacing: -.02em; margin: 0 0 6px; } article p { color: var(--lead); }
+.go { display: flex; flex-wrap: wrap; gap: 6px 18px; font-weight: 600; } pre { background: var(--floe); padding: 16px 18px; border-radius: 10px; overflow-x: auto; font: .88rem/1.6 ui-monospace, "DejaVu Sans Mono", Menlo, monospace; } section { margin-top: 56px; }
+@media (max-width: 760px) { article { grid-template-columns: minmax(0, 1fr); } }
+</style></head><body><main>
+<h1>Three looks for your router's pages</h1>
+<p>For LuCI, the web interface of OpenWrt 25.12. The pages below are real LuCI pages, frozen: look around, nothing here controls a router.</p>
+<article><a href="blackforest/index.html"><img src="pictures/blackforest.jpg" alt="A polar bear in a forest made of dots, with the sign-in form beside it" width="1280" height="800"></a><div><h2>Black Forest</h2><p>Trees, ground and bear are clouds of dots. Your pointer carries a lantern. It rests when you do.</p><div class="go"><a href="blackforest/index.html">Sign-in page</a><a href="blackforest/overview.html">Overview</a></div></div></article>
+<article><a href="polaris/index.html"><img src="pictures/polaris.jpg" alt="The northern sky around the pole star, with the sign-in form beside it" width="1280" height="800"></a><div><h2>Polaris</h2><p>The real night sky, turned to where it is now. Drag it like a star wheel.</p><div class="go"><a href="polaris/index.html">Sign-in page</a><a href="polaris/overview.html">Overview</a></div></div></article>
+<article><a href="polarbear/index.html"><img src="pictures/polarbear.jpg" alt="A white bear looking over the edge of the sign-in form" width="1280" height="800"></a><div><h2>polarbear</h2><p>The quiet one, white fur on sea ice. The bear shuts its eyes while you type your password.</p><div class="go"><a href="polarbear/index.html">Sign-in page</a><a href="polarbear/overview.html">Overview</a></div></div></article>
+<section><h2>On your own router</h2><p>All three install together, and one command takes them off again. The <a href="https://github.com/udaravima/zlt-s12-pro-dev/tree/main/luci-theme#install">install steps</a> are on GitHub.</p></section>
+</main></body></html>

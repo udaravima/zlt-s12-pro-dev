@@ -1,0 +1,3 @@
+# the demo page: made by tools/make-demo.js, published as the branch gh-pages
+/demo/
+node_modules/
