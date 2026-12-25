@@ -1,0 +1,28 @@
+/* Starlit, the fifth look: Black Forest's frame under the Milky Way. By day it is early in the morning.
+ *
+ * Night is deep blue where Black Forest is green black; day is the pale lilac of the hour after sunrise. The lamp's colour
+ * marks where you are and what to press, as there. Everything not mentioned here comes from Black Forest's stylesheet. */
+@import url("../blackforest/cascade.css");
+
+:root {
+	--water: #e3e4ed; --floe: #f8f8fc; --melt: #e9eaf4; --ink: #182038; --lead: #4b5573; --line: #cfd3e4;
+	--sun: #a3480f; --strong: #a3480f; --coat: #fdfcff; --coat-edge: #e6e6f2; --shade: rgba(24, 32, 56, .45);
+	--background-color-h: 234; --background-color-s: 35%; --background-color-l: 98%;
+	--text-color-h: 226; --text-color-s: 40%; --text-color-l: 16%;
+	--border-color-h: 232; --border-color-s: 25%;
+}
+:root[data-darkmode="true"] {
+	--water: #04060f; --floe: #0b1226; --melt: #152143; --ink: #e6ecfb; --lead: #97a6cb; --line: #223158;
+	--coat: #e6ecfb; --coat-edge: #152143; --shade: rgba(0, 2, 12, .7);
+	--background-color-h: 224; --background-color-s: 50%; --background-color-l: 9%;
+	--text-color-h: 222; --text-color-s: 70%; --text-color-l: 94%;
+	--border-color-h: 224; --border-color-s: 45%; --border-color-l: 10%;
+}
+.mark .dot { fill: #0a1022; }
+
+/* the form lies on stars or clouds: a soft ground behind it, without an edge */
+.signin form { position: relative; }
+.signin form::before { content: ""; position: absolute; inset: -40px -60px; z-index: -1; border-radius: 60px; background: color-mix(in srgb, var(--water) 58%, transparent); filter: blur(34px); pointer-events: none; }
+
+/* small text that lies on the morning sky itself: on a phone the blue behind it is too close to the usual grey */
+:root:not([data-darkmode="true"]) :is(.home .names > span, .signin h1 + p, #links li:not(.used, .down)) { color: color-mix(in srgb, var(--ink) 70%, var(--lead)); }

@@ -3,7 +3,7 @@
 const { execFileSync, execSync } = require('child_process'), path = require('path'), fs = require('fs');
 const pw = require(process.env.PLAYWRIGHT || 'playwright-core');
 const ROOT = path.dirname(__dirname), OUT = path.join(ROOT, 'demo'), C = 'theme-demo', port = 18096, B = `http://127.0.0.1:${port}/cgi-bin/luci/`;
-const LOOKS = { polarbear: 'polarbear', polaris: 'Polaris', blackforest: 'Black Forest', village: 'Village' };
+const LOOKS = { polarbear: 'polarbear', polaris: 'Polaris', blackforest: 'Black Forest', starlit: 'Starlit', village: 'Village' };
 const PAGES = { index: '', overview: 'admin/status/overview', firewall: 'admin/network/firewall', system: 'admin/system/system' };
 const sh = c => execFileSync('podman', ['exec', C, 'sh', '-c', c], { stdio: ['ignore', 'pipe', 'ignore'] }).toString();
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -22,7 +22,7 @@ const freeze = async ({ look, page, SHOWN, LOOKS, PAGES }) => {
 	document.querySelectorAll('option').forEach(o => o.toggleAttribute('selected', o.selected));
 	document.querySelectorAll('[id="modal_overlay"], .cbi-tooltip, #forest, #sky, .forestbox').forEach(e => e.remove()); document.querySelector('#indicators')?.replaceChildren();
 	const looks = document.querySelector('.looks'), dn = document.querySelector('#daynight'); if (dn) { dn.replaceChildren(); if (looks) looks.replaceWith(dn); }
-	const keep = [ ...document.scripts ].filter(s => /polarbearMode = /.test(s.textContent) || /\/(sky-data|sky|forest|paint|village)\.js/.test(s.src)); [ ...document.scripts ].forEach(s => keep.includes(s) || s.remove());
+	const keep = [ ...document.scripts ].filter(s => /polarbearMode = /.test(s.textContent) || /\/(sky-data|sky|starlit|forest|paint|village)\.js/.test(s.src)); [ ...document.scripts ].forEach(s => keep.includes(s) || s.remove());
 	const local = u => '../' + new URL(u, location.href).pathname.replace(/^\//, '');
 	document.querySelectorAll('link[href]').forEach(l => l.setAttribute('href', local(l.href))); keep.forEach(s => s.src && s.setAttribute('src', local(s.src)));
 	document.querySelectorAll('img').forEach(i => i.setAttribute('src', local(i.src)));

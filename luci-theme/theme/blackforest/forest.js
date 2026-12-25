@@ -9,6 +9,10 @@
 const began = performance.now(), root = document.documentElement, signin = document.querySelector('.signin');
 const cv = document.createElement('canvas'), gl = cv.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' });
 if (!gl) return;
+/* Another look can stand on this forest. It is set before this file is loaded and brings its own memory, planting, colours,
+ * view and sky; whatever it leaves out stays as here. ../starlit/starlit.js is one. */
+const LOOK = window.FOREST_LOOK || {}, own = LOOK.name ? LOOK.name + '.' : '';
+const TONES = { low: ['.10, .20, .18', '.10, .34, .29'], high: ['.25, .40, .35', '.86, .98, .90'], far: ['.70, .78, .76', '.17, .39, .41'], soil: ['.42, .50, .44', '.10, .27, .22'], grass: '.58, .86, .68', shadow: ['0., 0., 0.', '0., 0., 0.'], ...LOOK.tones };      // [day, night], in red, green, blue
 cv.id = 'forest'; cv.setAttribute('aria-hidden', 'true'); document.body.prepend(cv);
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const strip = !signin, small = Math.min(innerWidth, innerHeight) < 600;       // behind a page: only a strip at the top
@@ -21,7 +25,7 @@ const first = { ...opt };       // the values as delivered, for "Start again"
 const NUM = { size: [.3, 2, .05], near: [0, 5, .1], far: [.3, 3, .1], branching: [0, 1, .05], leaves: [0, 1, .05], mist: [0, 2.5, .1], dist: [5, 26, .1], yaw: [-3.14, 3.14, .01], swarm: [10, 200, 5], wave: [0, 2, .1] };
 const REBUILD = { near: 1, far: 1, branching: 1, leaves: 1 };
 const LISTS = { scene: ['clearing', 'tree'], quality: ['auto', 'full', 'medium', 'light', 'picture'], light: ['lantern', 'tree', 'off'], bear: ['stands', 'walks', 'click'], flies: ['on', 'off'] };
-const store = (box, k, v) => { try { if (v === undefined) return box().getItem('polarbear.forest.' + k); if (v === null) box().removeItem('polarbear.forest.' + k); else box().setItem('polarbear.forest.' + k, v); } catch (e) { /* private window: not kept */ } return null; };
+const store = (box, k, v) => { k = own + k; try { if (v === undefined) return box().getItem('polarbear.forest.' + k); if (v === null) box().removeItem('polarbear.forest.' + k); else box().setItem('polarbear.forest.' + k, v); } catch (e) { /* private window: not kept */ } return null; };
 const local = () => localStorage, session = () => sessionStorage;
 for (const k in mine) { const v = store(local, k); if (LISTS[k].includes(v)) opt[k] = v; }
 for (const k in NUM) { const v = parseFloat(store(local, k)); if (isFinite(v)) opt[k] = Math.min(NUM[k][1], Math.max(NUM[k][0], v)); }
@@ -121,15 +125,16 @@ const SPRUCE = [11, 12, 13, 14, 15, 16].map(spruce), BRANCHING = [21, 22, 23, 24
 
 /* ---- the scenes. Clearing: thick at the sides, the bear in the open. Tree: one branching tree, the forest all round it. */
 const MIDDLE = { x: 0, z: 0, y: land(0, 0), H: 11.5, big: true };
-function plant({ round, strip, small }) {
+function plant({ round, strip, small, open }) {
 	const { R } = dice(20111108), out = [], bearHome = round ? [-3.3, -2.6] : strip ? [6.2, 19] : [2.7, 12.4];
 	for (let tries = 0, most = small ? 130 : round ? 240 : 230; tries < 7000 && out.length < most; tries++) {
 		let x, z, near;
 		if (round) { near = 15 + 45 * Math.pow(R(), .85); const a = R(0, 6.283); x = Math.sin(a) * near; z = Math.cos(a) * near; }
 		else {
-			z = near = 6 + 70 * Math.pow(R(), .8); x = R(-1, 1) * (5 + z * (strip ? 1.25 : .95));
+			z = near = (open ? strip ? 10 : 9 : 6) + (open ? 72 : 70) * Math.pow(R(), open ? .72 : .8); x = R(-1, 1) * (5 + z * (strip ? 1.25 : open ? 1 : .95));
 			const path = Math.abs(x - (strip ? 3 : 1.2) - 2.2 * Math.sin(z * .07));
-			if (z < 24 && path < (strip ? 9 : 4.6) - z * .06) continue;
+			if (open) { if (z < 38 && path < (strip ? 13 : 8.5) + z * .12 || z < 26 && Math.abs(x) < z * .62) continue; }      // a wide valley: the sky needs room
+			else if (z < 24 && path < (strip ? 9 : 4.6) - z * .06) continue;
 			if (!strip && z < 26 && x < 0 && x > -z * .8) continue;                       // air behind the form
 			if (Math.abs(x - bearHome[0] * z / bearHome[1]) < 1.9 && z < 27) continue;    // nothing in front of or close behind the bear
 		}
@@ -144,7 +149,9 @@ function make(job) {
 	const start = performance.now(), forest = cloud(7), { round, small, amount } = job, a = amount * (small ? .5 : 1), { trees, bearHome } = plant(job), done = { trees, bearHome };
 	for (const o of trees) {
 		const leafy = o.roll < job.branching, kind = leafy ? BRANCHING[o.kind % 5] : SPRUCE[o.kind % 6], c = Math.cos(o.turn), s = Math.sin(o.turn), dots = dice(o.seed);
-		o.H = leafy ? 8 + 5 * o.tall : 8 + 9 * o.tall; const wide = o.H * (leafy ? 1 : o.slim); o.r = wide * kind.r; o.branching = leafy;
+		o.H = leafy ? 8 + 5 * o.tall : 8 + 9 * o.tall;
+		if (job.open && !round) { const out = Math.abs(o.x) / o.z; o.H *= job.strip ? .42 + .25 * Math.min(1, out) : .50 + .55 * Math.pow(Math.min(1, out / .85), 2); }      // low in the middle, tall at the sides
+		const wide = o.H * (leafy ? 1 : o.slim); o.r = wide * kind.r; o.branching = leafy;
 		const n = 5200 * a * (Math.min(1, Math.pow(17 / o.near, 1.15) + .1) * job.far + Math.max(0, Math.pow(CLOSE / o.near, 1.9) - 1) * job.near) * (leafy ? 1.25 : 1);
 		for (let i = 0; i < n; i++) { const p = kind.dot(dots, job.leaves * .6); forest.put(o.x + (p[0] * c - p[2] * s) * wide, o.y + p[1] * o.H, o.z + (p[0] * s + p[2] * c) * wide, p[3], p[4], TREE, dots.R()); }
 	}
@@ -210,7 +217,7 @@ const grove = () => shown === 'tree';
 const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(o); return o; };
 const pr = gl.createProgram();
 gl.attachShader(pr, sh(gl.VERTEX_SHADER, `
-attribute vec3 p, n; attribute vec4 a; uniform mat4 m; uniform float t, scan, px, day, size, mist, open, grow; uniform vec3 cam; varying vec4 c;
+attribute vec3 p, n; attribute vec4 a; uniform mat4 m; uniform float t, scan, px, day, size, mist, open, grow${LOOK.sky ? ', dark' : ''}; uniform vec3 cam; varying vec4 c;
 uniform vec4 lamp, hot, bear4; uniform vec4 wave[3]; uniform float force[3]; uniform vec3 step3;   // lantern: place, strength. tree: x z radius strength. bear: place, heading. wave: place, radius. step: phase, stride, touched
 const vec3 MOON = vec3(-.5, .66, -.4), SKY = vec3(.72, .1, -.68);
 void main() {
@@ -243,10 +250,10 @@ void main() {
 	float seen = smoothstep(0., 1.6, scan - d), front = exp(-pow((scan - d) * .55, 2.)) * step(scan, 95.); front = min(1., front + hit * (bear ? .55 : 1.));
 	float air = exp(-d * mist * (day > .5 ? .042 : .034));
 	vec3 low, high, far;
-	if (day > .5) { low = vec3(.10, .20, .18); high = vec3(.25, .40, .35); far = vec3(.70, .78, .76); }
-	else { low = vec3(.10, .34, .29); high = vec3(.86, .98, .90); far = vec3(.17, .39, .41); }
+	if (day > .5) { low = vec3(${TONES.low[0]}); high = vec3(${TONES.high[0]}); far = vec3(${TONES.far[0]}); }
+	else { low = vec3(${TONES.low[1]}); high = vec3(${TONES.high[1]}); far = vec3(${TONES.far[1]}); }
 	vec3 col = mix(low, high, lit * sqrt(lit));
-	if (ground) col = day > .5 ? vec3(.42, .50, .44) : mix(vec3(.10, .27, .22), vec3(.58, .86, .68), a.x);
+	if (ground) col = day > .5 ? vec3(${TONES.soil[0]}) : mix(vec3(${TONES.soil[1]}), vec3(${TONES.grass}), a.x);
 	if (bark) col = day > .5 ? mix(vec3(.07, .13, .12), vec3(.46, .56, .50), min(lit, 1.)) : mix(vec3(.035, .13, .12), vec3(.90, .97, .90), min(lit, 1.));
 	if (bear) col = day > .5 ? mix(vec3(.36, .42, .45), vec3(1.), sqrt(min(lit, 1.))) : mix(vec3(.10, .17, .22), vec3(1., .985, .94), min(lit, 1.));
 	else col = mix(far, col, bark ? min(1., air * 1.35) : air);
@@ -267,11 +274,12 @@ void main() {
 	if (bear) gl_PointSize = max(gl_PointSize, min(.030 * grow * px / gl_Position.w, 9.));     // the bear keeps its skin closed
 	if (bark && a.y == 0. && dot(n, n) > .1) gl_PointSize = max(gl_PointSize, min(.023 * grow * px / gl_Position.w, 9.));      // and the trunk its bark
 	if (gl_Position.w * px == 0.) gl_PointSize = 1.;
+	${LOOK.sky ? `if (dark > .5) { gl_PointSize = clamp(gl_PointSize * 2.6, 3., 18.); c = vec4(day > .5 ? mix(far, vec3(${TONES.shadow[0]}), air) : vec3(${TONES.shadow[1]}), (ground ? .8 : .55) * min(1., alpha * seen * 3.)); }` : ''}
 }`));
 gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, `precision mediump float; varying vec4 c;
 void main() { vec2 r = gl_PointCoord - .5; if (dot(r, r) > .25 || c.a < .02) discard; gl_FragColor = c; }`));
 gl.linkProgram(pr); gl.useProgram(pr);
-const loc = {}; for (const n of ['m', 't', 'scan', 'px', 'day', 'cam', 'lamp', 'hot', 'bear4', 'step3', 'size', 'mist', 'open', 'grow', 'wave', 'force']) loc[n] = gl.getUniformLocation(pr, n);
+const loc = {}; for (const n of ['m', 't', 'scan', 'px', 'day', 'cam', 'lamp', 'hot', 'bear4', 'step3', 'size', 'mist', 'open', 'grow', 'dark', 'wave', 'force']) loc[n] = gl.getUniformLocation(pr, n);
 const A = {}; for (const n of ['p', 'a', 'n']) A[n] = gl.getAttribLocation(pr, n);
 function dots(name, stride, count) {
 	if (!count) return;
@@ -320,7 +328,8 @@ function fly(dt) {
 /* The wave starts where a tree or the ground was touched. It runs out fast, then slower, and is gone after LASTS seconds. A tree gives a strong one, the ground a weaker one. */
 function strike(e) {
 	if (page(e) || moved > 5 || still || !moves() || !opt.wave) return;
-	feel(e); const hit = pointer && place(); if (!hit || !hit.what) return;
+	feel(e); const hit = pointer && place(); if (heaven && hit && !hit.what) { heaven.touch(hit.at.map((v, i) => v - eye[i]), day, opt.wave); busy = performance.now(); wake(); }
+	if (!hit || !hit.what) return;
 	const tree = hit.what.H, at = tree ? [hit.what.x, hit.at[1], hit.what.z] : hit.at.slice();
 	waves.push({ at, age: 0, r: 0, was: 0, full: opt.wave * (tree ? 1 : .55), force: 0 }); if (waves.length > 3) waves.shift(); busy = performance.now(); wake();
 }
@@ -341,11 +350,12 @@ new MutationObserver(daylight).observe(root, { attributes: true, attributeFilter
 
 /* ---- the camera. In the 3D view it goes round the tree: drag to turn, wheel to come closer. */
 const orbit = { yaw: opt.yaw, pitch: .1, dist: opt.dist, by: 0 };
+const VIEW = LOOK.view || [.52, .125, .2];          // how far it looks up: strip, wide window, phone
 let eye = [0, 1.75, 0], X, Y, F, zoom = 2, as = 1, shift = 0;
 function look(w, h) {
 	const wide = w / h > 1, n = .3, far = 160; as = w / h;
 	zoom = strip ? Math.max(1.6, as / 1.12) : 1 / Math.tan(wide ? .46 : .56);
-	let pitch = strip ? .52 / zoom : wide ? .125 : .2, aim = !strip && !wide ? Math.atan2(bearHome[0] - .2, bearHome[1]) : 0;
+	let pitch = strip ? VIEW[0] / zoom : wide ? VIEW[1] : VIEW[2], aim = !strip && !wide ? Math.atan2(bearHome[0] - .2, bearHome[1]) : 0;
 	if (grove()) { pitch = orbit.pitch; aim = orbit.yaw; }
 	const c = Math.cos(pitch), s = Math.sin(pitch), ca = Math.cos(aim), sa = Math.sin(aim);
 	X = [ca, 0, -sa]; F = [sa * c, s, ca * c]; Y = [-sa * s, c, -ca * s];
@@ -450,6 +460,10 @@ function draw(t, scan) {
 	gl.uniform4fv(loc.wave, [0, 1, 2].flatMap(i => waves[i] ? [...waves[i].at, waves[i].r] : [0, 0, 0, 0])); gl.uniform1fv(loc.force, [0, 1, 2].map(i => waves[i] ? waves[i].force : 0));
 	gl.uniform4f(loc.lamp, ...lamp.at, lamp.power); gl.uniform4f(loc.hot, hot ? hot.x : 0, hot ? hot.z : 0, hot ? hot.r : 1, lamp.heat);
 	gl.uniform4f(loc.bear4, bear.x, bear.y, bear.z, bear.turn); gl.uniform3f(loc.step3, bear.phase, Math.min(1, bear.go * 1.15), bear.touched);
+	if (heaven) {                                   // the sky, then the shadow of the woods: a few of their dots, large and dark, so that no star shines through a tree
+		heaven.draw({ m, t, eye, ahead: F, day, lamp, level, round: grove() }); gl.useProgram(pr); gl.uniform1f(loc.dark, 1); gl.uniform1f(loc.size, opt.size * grow.forest * bigger); gl.uniform1f(loc.grow, 1);
+		gl.depthMask(false); dots('forest', 28, Math.floor(counts.forest * .2)); gl.depthMask(true); gl.uniform1f(loc.dark, 0);
+	}
 	for (const name of ['bear', 'big', 'forest']) { const g = grow[name] * bigger; gl.uniform1f(loc.size, opt.size * g); gl.uniform1f(loc.grow, g); dots(name, name === 'forest' ? 28 : 40, counts[name]); }
 	drawFlies(m, px);
 }
@@ -485,7 +499,7 @@ function order(draft, usual) {
 function start(draft, usual) {
 	later = 0; draft = !!draft && LEVELS[level].amount > FEW;
 	const as = draft ? 'light' : level, amount = LEVELS[as].amount * part, wantBear = Math.min(1, amount * 1.6);
-	const job = { scene: opt.scene, round: opt.scene === 'tree', strip, small, amount, bear: wantBear === bearAmount || draft && counts.bear ? 0 : wantBear };
+	const job = { open: !!LOOK.open, scene: opt.scene, round: opt.scene === 'tree', strip, small, amount, bear: wantBear === bearAmount || draft && counts.bear ? 0 : wantBear };
 	for (const k of ['near', 'far', 'branching', 'leaves']) job[k] = usual && draft && (k === 'near' || k === 'far') ? Math.min(opt[k], first[k]) : opt[k];
 	const finish = done => { running = null; arrived(Object.assign(done, { scene: job.scene, bearAmount: wantBear, as, draft })); };
 	running = { few: LEVELS[as].amount <= FEW };
@@ -517,6 +531,7 @@ function measure() { if (noChip || opt.quality !== 'auto') { level = choose(); r
 const moves = () => !still && !LEVELS[level].calm;
 
 /* ---- the loop. clock: the wind's own time; it runs slower and slower when nobody touches anything. */
+const heaven = LOOK.sky && LOOK.sky({ gl, cv, sh, dice, strip, small, still, changed() { version++; busy = performance.now(); wake(); } });
 let last = 0, slow = 40, before = '', clock = 0, speed = 1, idle = false, same = 0, awake = false;
 function wake() { same = 0; if (awake || !counts.forest) return; awake = true; last = 0; requestAnimationFrame(frame); }
 function frame(now) {
@@ -530,14 +545,14 @@ function frame(now) {
 	if (opt.quality === 'auto' && moves() && !running && clock > 2 && gap < 1000) {        // too slow after all: one level down
 		slow = slow * .95 + (gap - want) * .05; if (slow > 45 && level !== 'light') return setLevel({ full: 'medium', medium: 'light' }[level]);
 	} else slow = 0;
-	shine(dt); if (!still) walk(dt); spread(dt); fly(dt);
-	const at = [version, clock.toFixed(3), lamp.at.map(v => v.toFixed(2)), lamp.power.toFixed(2), lamp.heat.toFixed(2), bear.x.toFixed(3), bear.z.toFixed(3), bear.turn.toFixed(3), bear.phase.toFixed(3), bear.touched.toFixed(2), orbit.yaw.toFixed(3), orbit.pitch.toFixed(3), orbit.dist.toFixed(2), cv.clientWidth, cv.clientHeight, waves.map(w => w.r.toFixed(2)), flies.length].join();
+	shine(dt); if (!still) walk(dt); spread(dt); fly(dt); if (heaven && heaven.step(dt)) busy = performance.now();
+	const at = [version, clock.toFixed(3), lamp.at.map(v => v.toFixed(2)), lamp.power.toFixed(2), lamp.heat.toFixed(2), bear.x.toFixed(3), bear.z.toFixed(3), bear.turn.toFixed(3), bear.phase.toFixed(3), bear.touched.toFixed(2), orbit.yaw.toFixed(3), orbit.pitch.toFixed(3), orbit.dist.toFixed(2), cv.clientWidth, cv.clientHeight, waves.map(w => w.r.toFixed(2)), flies.length, heaven && heaven.state()].join();
 	if (at === before) { if (++same > 8 && !speed && !running) awake = false; return; }      // nothing new for a while: sleep until somebody touches it
 	before = at; same = 0; FOREST.pictures++;
 	draw(clock, strip || !moves() || clock > 4.5 ? 1e3 : 2 + 5 * clock + 4.2 * clock * clock);      // on the sign-in page the scan runs outwards once
 }
 window.FOREST = {
-	waves, get flies() { return flies; }, opt, first, lamp, bear, orbit, noChip, pictures: 0, get level() { return level; }, get awake() { return awake; }, get dots() { return counts.forest + counts.bear + counts.big; }, get startedIn() { return startedIn; }, get madeIn() { return madeIn; }, get building() { return !!(running || later); },
+	heaven, waves, get flies() { return flies; }, opt, first, lamp, bear, orbit, noChip, pictures: 0, get level() { return level; }, get awake() { return awake; }, get dots() { return counts.forest + counts.bear + counts.big; }, get startedIn() { return startedIn; }, get madeIn() { return madeIn; }, get building() { return !!(running || later); },
 	set(k, v) {
 		if (LISTS[k]) { if (!LISTS[k].includes(v)) return; opt[k] = v; store(local, k, v); if (k === 'bear') bear.to = null; if (k === 'scene') order(true); if (k === 'quality') { if (v === 'auto') measure(); else { measuring = false; setLevel(v); } } }
 		else if (NUM[k]) { v = Math.min(NUM[k][1], Math.max(NUM[k][0], +v)); if (!isFinite(v)) return; opt[k] = v; store(local, k, v); if (k === 'dist') orbit.dist = v; if (k === 'yaw') orbit.yaw = v; if (REBUILD[k]) { slid = performance.now(); order(true); } }
@@ -586,7 +601,7 @@ back.addEventListener('click', () => {      // forgotten, not written down: so t
 	orbit.dist = opt.dist; orbit.yaw = opt.yaw; orbit.by = 0; tell(); busy = performance.now(); version++; measure(); wake();
 });
 const advanced = make1('details', { className: 'advanced' }, make1('summary', { textContent: say('Advanced') }), make1('div', {}, ...KNOBS.map(slide), make1('div', { className: 'row' }, copy, back), line));
-const box = make1('details', { className: 'forestbox' }, make1('summary', { textContent: say('Forest') }), make1('div', {}, ...Object.keys(mine).filter(k => k !== 'scene' || !strip).map(drop), make1('p', {}), advanced));
+const box = make1('details', { className: 'forestbox' }, make1('summary', { textContent: say(LOOK.title || 'Forest') }), make1('div', {}, ...Object.keys(mine).filter(k => k !== 'scene' || !strip).map(drop), make1('p', {}), advanced));
 tell();
 const note = () => { const i = LISTS.quality.indexOf(level); box.querySelector('p').textContent = opt.quality !== 'auto' ? '' : say(noChip ? 'This browser draws without a graphics chip, so it gets the still picture.' : 'Chosen for this device: %s').replace('%s', say(WORDS.quality[i + 1]).toLowerCase()); };
 let following = 0;

@@ -1,12 +1,12 @@
 #!/bin/sh
-# Runs ON THE ROUTER (OpenWrt 25.x with LuCI, BusyBox ash). Four looks for LuCI:
-# polarbear, and the same frame in three other places: Polaris under a night sky, Black Forest among trees,
-# Village beside a bear asleep under a tree.
+# Runs ON THE ROUTER (OpenWrt 25.x with LuCI, BusyBox ash). Five looks for LuCI:
+# polarbear, and the same frame in four other places: Polaris under a night sky, Black Forest among trees,
+# Village beside a bear asleep under a tree, Starlit in a wide valley under the Milky Way.
 #
 #   status     is it installed, in use, complete, and does the sign-in page render (default; read-only)
 #   apply      install all and switch LuCI to one of them. Checks the page before and after; if the
 #              page doesn't render with the theme, it switches back by itself
-#              --look polarbear|polaris|blackforest|village   which one to use; left out: the one in use, else polarbear
+#              --look polarbear|polaris|blackforest|village|starlit   which one to use; left out: the one in use, else polarbear
 #              --network NAME       a name shown under the host name
 #              --link IFACE=LABEL   an internet link to show in the menu, best first (repeatable)
 #              Both are remembered in /etc/config/luci (section "polarbear"); leave them out to keep them
@@ -21,7 +21,7 @@
 #   uci set luci.main.mediaurlbase=/luci-static/bootstrap; uci commit luci
 set -u
 SRC=$(cd "$(dirname "$0")" && pwd)
-LOOKS="polarbear:Polarbear polaris:Polaris blackforest:BlackForest village:Village"	# folder:name in LuCI's list
+LOOKS="polarbear:Polarbear polaris:Polaris blackforest:BlackForest village:Village starlit:Starlit"	# folder:name in LuCI's list
 WWW=/www/luci-static TPL=/usr/share/ucode/luci/template/themes MENU=/www/luci-static/resources/menu-polarbear.js
 BASE=$WWW/bootstrap/cascade.css KEEP=''
 for l in $LOOKS; do KEEP="$KEEP$WWW/${l%:*}/ $TPL/${l%:*}/ "; done; KEEP="$KEEP$MENU"
@@ -57,7 +57,7 @@ status() {
 	$(files)
 	LIST
 	[ $bad -eq 0 ] && say "files: all $n in place"
-	registered && say "registered: all four listed in LuCI under Language and Style" || warn "not registered with LuCI"
+	registered && say "registered: all five listed in LuCI under Language and Style" || warn "not registered with LuCI"
 	cur=$(uci -q get luci.main.mediaurlbase)
 	if ours "$cur"; then
 		say "in use: ${cur##*/}"
@@ -74,7 +74,7 @@ apply() {
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--network) [ $# -ge 2 ] || die "--network needs a name"; net=$2; shift 2 ;;
-		--look) look "${2:-}" || die "--look needs polarbear, polaris, blackforest or village"; look=/luci-static/$2; shift 2 ;;
+		--look) look "${2:-}" || die "--look needs polarbear, polaris, blackforest, village or starlit"; look=/luci-static/$2; shift 2 ;;
 		--link) case "${2:-}" in ?*=?*) ;; *) die "--link needs IFACE=LABEL" ;; esac; links="$links$2
 "; shift 2 ;;
 		*) die "apply: unknown option $1" ;;
@@ -128,5 +128,5 @@ case "$c" in
 status) status ;;
 apply) apply "$@" ;;
 rollback) rollback ;;
-*) die "usage: install.sh status | apply [--look polarbear|polaris|blackforest|village] [--network NAME] [--link IFACE=LABEL]... | rollback" ;;
+*) die "usage: install.sh status | apply [--look polarbear|polaris|blackforest|village|starlit] [--network NAME] [--link IFACE=LABEL]... | rollback" ;;
 esac
