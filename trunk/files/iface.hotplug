@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installed as /etc/hotplug.d/iface/50-mobiletrunk: tell mobiled the WAN changed (SIGUSR1).
 fibre=$(uci -q get mobiletrunk.main.fibre)
-[ -n "$fibre" ] || fibre=slt_internet_wan
+[ -n "$fibre" ] || fibre=isp_internet_wan
 [ "$INTERFACE" = wwan_4 ] || [ "$INTERFACE" = "$fibre" ] || exit 0
 pid=$(cat /var/run/mobiled.pid 2>/dev/null)
 case "$pid" in ''|*[!0-9]*) exit 0 ;; esac

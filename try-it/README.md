@@ -48,7 +48,7 @@ the packages come out through a pipe.
 | `mobiletrunk` | the SIM's calls on the house phone, and the phone menu "call your house" | **no**, see below |
 
 **The mobile line** (`mobiletrunk`) is for the adventurous. Read [docs/22](../docs/22-mobile-line.md)
-first. It was only ever used on one router with one mobile network (Dialog, Sri Lanka). Before you
+first. It was only ever used on one router with one mobile network, in Sri Lanka. Before you
 start it, put **your country's emergency numbers** and the name of your internet connection into
 `/etc/config/mobiletrunk`: the defaults are Sri Lanka's, `119 110 1990 112`.
 

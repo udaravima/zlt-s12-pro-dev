@@ -169,7 +169,7 @@ hook() { : > "$T/hooked"; ( INTERFACE=$1 ACTION=$2 LS_BIN=$T/fake; . "$T/hook.sh
 t0=$(date +%s); hook wwan_4 ifdown; t1=$(date +%s); sleep 1
 check hook_runs_drop "$(cat "$T/hooked")" drop
 check hook_does_not_block "$([ $((t1 - t0)) -le 1 ] && echo yes)" yes
-for a in "wwan_4 ifup" "wwan ifdown" "slt_internet_wan ifdown" "wwan_4 ifupdate"; do
+for a in "wwan_4 ifup" "wwan ifdown" "isp_internet_wan ifdown" "wwan_4 ifupdate"; do
 	hook $a; sleep 1; check "hook_ignores [$a]" "$(cat "$T/hooked")" ""
 done
 

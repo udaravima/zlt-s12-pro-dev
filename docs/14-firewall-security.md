@@ -45,7 +45,7 @@ doc 08 came from.
 | From | Path | What the firewall allows |
 |---|---|---|
 | The open internet | Can't start a connection. The PPPoE address is in carrier-grade NAT space (100.64.0.0/10), and the LTE address is a carrier-private `10.x`. | n/a |
-| The carrier's own network (other subscribers behind the same CGNAT, ISP equipment) | `pppoe-slt_inter` and `usb0`, both in zone `wan` | DHCP replies, ping, IGMP, ICMPv6. Everything else is rejected. |
+| The carrier's own network (other subscribers behind the same CGNAT, ISP equipment) | `pppoe-isp_inter` and `usb0`, both in zone `wan` | DHCP replies, ping, IGMP, ICMPv6. Everything else is rejected. |
 | The modem | `usb0` | same as above (it's a WAN device) |
 | Anything on the LAN or Wi-Fi | zone `lan`, input `ACCEPT` | everything: SSH, LuCI, SIP, DNS |
 
@@ -143,8 +143,8 @@ zone lan, Asterisk's own config (`slic-asterisk-setup` owns that) or whether
 an interface is up. `voip_br` stays where it is (disabled, listed in zone
 wan, so it's firewalled if it's ever enabled).
 
-`WAN_IFACES` (default `slt_internet_wan wwan wwan2 slt_voip_wan
-slt_iptv_wan voip_br`) lists what belongs in zone wan after a reset. Names
+`WAN_IFACES` (default `isp_internet_wan wwan wwan2 isp_voip_wan
+isp_iptv_wan voip_br`) lists what belongs in zone wan after a reset. Names
 that don't exist in `/etc/config/network` are skipped. A name that sits in
 zone lan is reported and not moved, because an uplink in lan is the one
 genuinely dangerous mistake, and moving it should be a deliberate act.
@@ -195,7 +195,7 @@ Verified live on 2026-11-15 by running the audit.
 |---|---|---|
 | `fw4 check` | PASS | The ruleset doesn't compile, so the firewall may not be loaded at all. |
 | Default and zone wan `input`/`forward` | PASS, all `REJECT` | `ACCEPT` here opens every router service, or the LAN, to the WAN. |
-| Each live interface's zone | PASS: LAN bridge → lan; `pppoe-slt_inter`, `usb0` → wan | FAIL if an uplink (pppoe, dhcp, ncm, qmi…) lands in a zone with input `ACCEPT`. An unzoned interface gets the default `REJECT`: broken, not exposed. |
+| Each live interface's zone | PASS: LAN bridge → lan; `pppoe-isp_inter`, `usb0` → wan | FAIL if an uplink (pppoe, dhcp, ncm, qmi…) lands in a zone with input `ACCEPT`. An unzoned interface gets the default `REJECT`: broken, not exposed. |
 | Port forwards from the WAN | PASS, none | FAIL if one hits SSH/DNS/web, SIP 5060, RTP 10000–10199, ARI 8088 or AMI 5038. |
 | Other WAN `ACCEPT` rules | WARN, the two IPsec rules (§4.1) | |
 | IPv6 | INFO: no global address | With global IPv6, every LAN host is addressable from outside; `forward_wan` is then its only shield. |

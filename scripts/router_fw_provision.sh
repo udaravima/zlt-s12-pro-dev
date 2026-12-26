@@ -51,7 +51,7 @@ for a; do
 	esac
 done
 
-WAN_IFACES=${WAN_IFACES:-"slt_internet_wan wwan wwan2 slt_voip_wan slt_iptv_wan voip_br"}
+WAN_IFACES=${WAN_IFACES:-"isp_internet_wan wwan wwan2 isp_voip_wan isp_iptv_wan voip_br"}
 NGINX_DIR=${NGINX_DIR:-/etc/nginx}
 AUTH_KEYS=${AUTH_KEYS:-/etc/dropbear/authorized_keys}
 RC_LOCAL=${RC_LOCAL:-/etc/rc.local}

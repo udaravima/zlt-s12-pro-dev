@@ -1,5 +1,8 @@
 # 09 — The RJ11 phone port: from dead jack to ringing phone
 
+> Network operators are called Carrier A, B and C here. Their network codes (001-xx) and access
+> point names (`carrierapn` and the like) are placeholders: use your own operator's.
+
 Written 2026-10-08. Router: ZLT S12 Pro (Tozed board name
 `s12-unisoc-plus`), OpenWrt 25.12.5, kernel 6.12.94. Code: [`fxs/`](../fxs).
 
@@ -27,7 +30,7 @@ a userspace control tool run Microsemi's own SLIC library.
 | Record audio from the handset microphone | ✅ works | Speech recorded during live calls at −28 to −36 dBFS (doc 11 §7) |
 | Keypad dialling (DTMF) | ✅ works | Software detector in the daemon; every digit of `601`, `600#`, `800#` detected live (doc 11 §6) |
 | Calls through Asterisk (phone = extension 100) | ✅ works, LAN only | Dial out and be called with caller ID and two-way audio, 2026-10-11 (doc 11) |
-| SIP trunk to the ISP (SLT) | ❌ not started | Deliberately deferred: the router carries the household internet; `voip_br` stays disabled |
+| SIP trunk to the ISP | ❌ not started | Deliberately deferred: the router carries the household internet; `voip_br` stays disabled |
 | Installed as packages, starts at boot | ✅ works, survives reboot | `slic-fxs` + 2 kmod packages; service enabled (`S99slic`); daemon runs the line (§10) |
 | Ring → answer → play clip → dial tone, via the service | ✅ works | Owner picked up after 10 s; daemon log shows ring → talk → playback → dial tone → idle |
 | **Caller ID (Bellcore FSK, MDMF)** | ✅ works | Number shown on a Uniden AS7412 (Asia model) after the first ring; also decoded from a line loopback capture (§14) |
@@ -151,11 +154,11 @@ between the modem's audio bus and the router's.
 ### 3.4 Why VoLTE through the modem wouldn't help here anyway
 
 The modem keeps a VoLTE operator allow-list in `/etc/volte-conf.xml` (186
-entries). For Sri Lanka (MCC 413) it lists only **413-02**. The Mobitel SIM in
-this router is **413-01**, which isn't on it. So the VoLTE mode would refuse
+entries). For this country it lists only **001-92**. The Carrier B SIM in
+this router is **001-91**, which isn't on it. So the VoLTE mode would refuse
 calls even on stock firmware. The router-side (SIP) path is the useful one.
 
-*Update 2026-12-22:* the SIM is a Dialog one now (413-02, the network on that
+*Update 2026-12-22:* the SIM is a Carrier A one now (001-92, the network on that
 list), and a call was seen to stay on LTE (doc 23 §8). The phone still reaches it from the
 router's side: Asterisk bridges the call (doc 22), not the modem's own phone
 port.

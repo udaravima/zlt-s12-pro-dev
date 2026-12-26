@@ -49,7 +49,7 @@
 #   misses in a row (10 min) re-dial; while it stays dead, once an hour
 #   after that. status runs the same ping.
 #
-# - Quick re-dial (2026-12-22): a text sent from the SIM makes Dialog push a
+# - Quick re-dial (2026-12-22): a text sent from the SIM makes Carrier A push a
 #   balance pop-up; the modem drops to 2G for it and the data session ends about
 #   10-15 s after the text (seen after 2 of 6 texts). netifd takes wwan_4 down but
 #   keeps wwan "up", so the watchdog needed 5-10 min. The hook
@@ -60,8 +60,8 @@
 # beyond them is broken. That needs ping-based health checks (mwan3, which
 # is installed but off; doc 18).
 
-FIBRE=slt_internet_wan LTE=wwan LTE_METRIC=20
-# LTE speed cap (SQM cake on the LTE port), kbit/s. Dialog LTE since
+FIBRE=isp_internet_wan LTE=wwan LTE_METRIC=20
+# LTE speed cap (SQM cake on the LTE port), kbit/s. Carrier A LTE since
 # 2026-12-20, measured 0.9-7.9 Mbit/s down / 1.3-3.4 up (doc 23 §7). The rate
 # swings too much for a cap near it, so this one sits well above and leaves the
 # radio as the only limit. It was 80/48 while the SIM was on 2G (doc 18).
@@ -178,7 +178,7 @@ write_hook() {
 # only clears connection tracking when the fibre comes back, so connections
 # opened over LTE (which would keep LTE's address and stall) are re-made
 # over the fibre at once. It also logs both directions.
-[ "$INTERFACE" = slt_internet_wan ] || exit 0
+[ "$INTERFACE" = isp_internet_wan ] || exit 0
 case "$ACTION" in
 ifup)
 	logger -t lte-failover "fibre up: traffic back on the fibre; clearing connection tracking"

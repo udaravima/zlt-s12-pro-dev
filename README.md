@@ -1,28 +1,99 @@
-# ZLT S12 Pro: developer notes for OpenWrt
+# OpenWrt on the ZLT S12 Pro
 
-Hands-on research on the Tozed **ZLT S12 Pro** LTE router (board name
-`s12-unisoc-plus`) running **OpenWrt 25.12** (developed on 25.12.5, on
-25.12.6 since October 2026). Inside are two computers:
+The Tozed ZLT S12 Pro is a 4G router with a phone jack. OpenWrt runs on it, but the jack stays dead. This
+project makes it ring again, turns the router into a small phone exchange for the house, and writes
+down how each part of the hardware works. There are also five looks for the router's web page, and
+those fit any OpenWrt 25.12 router.
 
-- a **MediaTek MT7621** router SoC running OpenWrt, and
-- a **Unisoc SL8563** LTE modem on USB, running its **own Linux** (root shell
-  via `adb` from the router).
+<p align="center">
+<img src="pictures/phone-jack.jpg" width="49%" alt="The back of the router: a cable in the grey phone jack at the left, beside four network ports and a card reader">
+<img src="pictures/router-front.jpg" width="49%" alt="The front of the router, with blue lights for power, data and signal">
+</p>
 
-These docs record what each part can really do, how it was found, and how to
-reproduce it. Each document has a "How obtained" section with the commands.
+The grey socket is the phone jack. With the packages from here, an ordinary phone in it has a dial
+tone, dials and rings, and shows the caller's number if it has a display for that.
 
-## Try it on your own router
+## What you get
 
-You have a ZLT S12 Pro with OpenWrt 25.12.6 or 25.12.7, a PC with podman or docker, and an ordinary
-phone? Then two commands bring the phone jack back to life:
+- **The phone jack**, back to life: two kernel modules and a small service, installed as packages.
+- **[A phone exchange for the house](docs/12-pbx-setup-guide.md).** Asterisk on the router connects the old phone, SIP phones in the
+  home network, and your own programs.
+- **[The router's SIM as a house phone line](docs/22-mobile-line.md)**, for the adventurous: calls to the SIM ring the house phone,
+  and it can call out over the SIM.
+- **[4G as a backup for the fibre](docs/18-lte-failover.md).** In a measured, simulated cut it took over after 8 seconds, and handed
+  back 8 seconds after the cut ended.
+- **[SMS](docs/13-sms-and-persistent-logs.md), [guest and IoT Wi-Fi](docs/19-home-networks.md), and
+  [a safe restart for a stuck modem](docs/23-modem-recovery.md)**, with the notes on how to do the same.
+- **Five looks for LuCI**, OpenWrt's web page, one of them a forest you can touch.
+
+## Where to start
+
+| You have | Start with |
+|---|---|
+| Any router with OpenWrt 25.12 | [The five looks](#five-looks-for-any-openwrt-router): open the [demo](https://udaravima.github.io/zlt-s12-pro-dev/) in your browser, nothing to install |
+| A ZLT S12 Pro with OpenWrt 25.12.6 or 25.12.7 | [The phone jack](#the-phone-jack-on-your-own-router), in two commands |
+| A ZLT S12 Pro with its original firmware | OpenWrt first. It is [officially supported](https://firmware-selector.openwrt.org/?version=25.12.6&target=ramips%2Fmt7621&id=tozed_zlt-s12-pro), but the first installation needs a serial console: the steps are in [OpenWrt's own commit](https://github.com/openwrt/openwrt/commit/ce1f9fa625ab7d2159b90d76df5030a55a3de419). This project doesn't cover that part |
+| No router, only curiosity | How the dead jack was [found and brought back](docs/09-phone-port-fxs.md), or the [briefing from the beginning](docs/debrief.md) |
+
+**Know this first**
+
+- All of this runs on **one real router** so far. The packages were also installed on the factory-fresh
+  OpenWrt of this model in an emulator, but that has no phone chip.
+- The mobile line was only ever used with one network, in Sri Lanka, and its defaults are made for
+  that country. Set your own emergency numbers before you start it.
+- A ringing phone line carries up to about 100 V. Plug in only a phone, never a wall socket of the
+  phone company.
+- Nothing here reflashes the modem.
+
+If you try something, please [open an issue](https://github.com/udaravima/zlt-s12-pro-dev/issues) and
+say how it went, also if it simply worked. A second router would be news.
+
+## The phone jack on your own router
+
+You need a ZLT S12 Pro with OpenWrt 25.12.6 or 25.12.7, a PC with podman or docker, and an ordinary
+phone. Two commands do the work, and `--check` looks before anything changes:
 
 ```sh
+git clone https://github.com/udaravima/zlt-s12-pro-dev.git && cd zlt-s12-pro-dev
 sh try-it/make-packages.sh root@192.168.1.1     # builds the packages on your PC, in a container
+sh try-it/install.sh root@192.168.1.1 --check   # looks, changes nothing
 sh try-it/install.sh root@192.168.1.1           # checks the router, asks, installs
 ```
 
-What you need, what it does and how to undo it: **[try-it/README.md](try-it/README.md)**. The looks for
-the web page install without any building: [luci-theme/README.md](luci-theme/README.md).
+Lift the handset: you should hear a dial tone. The build takes about 15 minutes on a fast PC, and can
+take an hour on an older one. There is nothing ready-made to download, because the phone chip's
+library has no licence that lets anybody pass it on.
+
+What you need, what it does and how to undo it: **[try-it/README.md](try-it/README.md)**.
+
+## Five looks for any OpenWrt router
+
+<a href="https://udaravima.github.io/zlt-s12-pro-dev/blackforest/index.html"><picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="luci-theme/pictures/blackforest.jpg">
+<img src="pictures/forest.webp" width="100%" alt="The sign-in page of a router in front of a dark forest made of dots, with a polar bear and fireflies. A touched tree sends a ring of light through the forest">
+</picture></a>
+
+This is a LuCI sign-in page. The forest is up to 1.4 million dots, drawn by the device you look at it
+with, not by the router. Your pointer carries a lantern, and a touched tree sends out a ring of light.
+
+<a href="https://udaravima.github.io/zlt-s12-pro-dev/"><img src="pictures/four-looks.jpg" width="100%" alt="Four more looks: a bear asleep beside a village, a valley under a Milky Way of dots, the real night sky, and a quiet white bear"></a>
+
+**[Try them in your browser](https://udaravima.github.io/zlt-s12-pro-dev/)**, then
+[install all five](luci-theme/README.md#install) from the router's command line. They need about 900 KB
+of free space, load nothing from the internet, and one command takes them off again. So far they were
+tested on OpenWrt 25.12.6 and in Chrome only.
+
+## The hardware
+
+The board is called `s12-unisoc-plus`. Inside are two computers:
+
+- a **MediaTek MT7621** router SoC running OpenWrt 25.12 (developed on 25.12.5, on 25.12.6 since October
+  2026), and
+- a **Unisoc SL8563** LTE modem on USB, running its **own Linux** (root shell via `adb` from the
+  router).
+
+The documents record what each part can really do, how it was found, and how to reproduce it. Most
+have a section with the commands that the facts came from.
 
 ## Highlights
 
@@ -136,6 +207,13 @@ The modem's boot chain is signed; these docs never reflash it.
 
 ## Credits
 
+- OpenWrt's support for this router: Arınç ÜNAL and Andre Cruz.
 - MT7621 PCM register map: Puyou Lu's 2020 openwrt-devel ASoC patch.
 - VP-API-II source as bundled by
   [pgid69/bcm63xx-phone](https://github.com/pgid69/bcm63xx-phone).
+
+## How this was made
+
+Code and documents were written with the help of AI assistants (Claude), and many commits name them.
+The documents say what was tried on the real router and what wasn't. A claim that doesn't hold on
+yours is worth an issue.

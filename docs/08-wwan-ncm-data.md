@@ -1,4 +1,7 @@
-# 08 — WWAN data link: how the Mobitel link actually dials
+# 08 — WWAN data link: how the Carrier B link actually dials
+
+> Network operators are called Carrier A, B and C here. Their network codes (001-xx) and access
+> point names (`carrierapn` and the like) are placeholders: use your own operator's.
 
 *Written 2026-09-26, same day, after the link was brought up and after the
 routing incident described in §4. Everything below was observed live on the
@@ -35,7 +38,7 @@ devices unless marked "theory".*
 > **Update 2026-12-22:** ModemManager is now **off** (stopped and disabled). It
 > no longer handled this modem (state `failed`) and probed smsd's port at every modem start. The
 > dial never needed it. Why, and how to bring it back: doc 23 §6. The SIM is now
-> Dialog, on LTE since 2026-12-20, with the APN `dialogbb` (doc 23 §7).
+> Carrier A, on LTE since 2026-12-20, with the APN `carrierapn` (doc 23 §7).
 >
 > **Update 2026-10-02 (hybrid NCM + failover state):** the architecture in
 > this doc still holds, but the config and several §4/§8 facts changed:
@@ -44,12 +47,12 @@ devices unless marked "theory".*
 >   ModemManager now runs permanently (LuCI cellular page / SIM state) and
 >   holds ttyUSB0+4; the ncm proto dials on ttyUSB3 with MM running — no port
 >   collision observed across a full dial cycle. Current uci: proto ncm,
->   device /dev/ttyUSB3, apn mobitel, pdptype IP, metric 50, delay 5,
+>   device /dev/ttyUSB3, apn carrierbapn, pdptype IP, metric 50, delay 5,
 >   ifname usb0 (plus an inert `multipath='backup'` leftover). Verified
 >   end-to-end: dial fires, usb0 gets **100.64.2.104/28 gw 100.64.2.97**
 >   (CGNAT range changed since Sep 26's 100.64.3.81/30), default route
 >   metric 50, ping via usb0 174–600 ms (EDGE). MM coexists throughout.
-> - **slt_internet_wan got `metric='10'`** so the pppoe default (metric 10)
+> - **isp_internet_wan got `metric='10'`** so the pppoe default (metric 10)
 >   explicitly beats usb0 (metric 50) — no more metric-0 assumptions.
 > - **mwan3 is NOT installed** (no /etc/init.d/mwan3, no opkg on this apk
 >   build). `/etc/config/mwan3` is an inert leftover; its `wwan` section was
@@ -65,9 +68,9 @@ devices unless marked "theory".*
 >   (background loop on wwan ifup) + crontab entry pinging the gateway via
 >   usb0 every minute. Both **hardcode the DHCP-assigned gateway**
 >   100.64.2.97 — they break silently if the lease changes.
-> - **CGDCONT state:** CID 1 = `1,"IP","mobitel"` (set by ncm.sh, profile 1 —
+> - **CGDCONT state:** CID 1 = `1,"IP","carrierbapn"` (set by ncm.sh, profile 1 —
 >   good for a future LTE attach); CID 2 carries a corrupted APN
->   `"mobitela?"` (predates Oct 2); writes to CID 2 are refused
+>   `"carrierbapna?"` (predates Oct 2); writes to CID 2 are refused
 >   (`+CME ERROR 4`) — left alone, it's unused.
 
 ## TL;DR
@@ -78,7 +81,7 @@ devices unless marked "theory".*
 | How does the dial actually work? | Router AT port → modem `atrouter` → **shell command exec on the modem** (`AT+SPTZCMD=<base64>`) → modem connmand → CP raises the PDP and binds it to NCM channel `usb0` (§1, §2) |
 | Internet from modem? | Yes — after the fix, `usb0` gets 100.64.3.81/30 (CGNAT) from the modem and passes traffic |
 | Why did the house internet break when it came up? | The dynamic DHCP interface installed a **metric-0 default route** that displaced the pppoe default; fix = `wwan.metric=50` so pppoe always wins (§4) |
-| Who owns the default route? | `pppoe-slt_internet_wan` (SLT fibre), by design. The modem is secondary/failover-grade |
+| Who owns the default route? | `pppoe-isp_internet_wan` (ISP fibre), by design. The modem is secondary/failover-grade |
 
 ---
 
@@ -101,13 +104,13 @@ devices unless marked "theory".*
 │   └─ AT+SPTZCMD="<base64>" = EXECUTE SHELL COMMAND AS ROOT         │
 │        decoded:  connmanctl ndisdial 'AT^NDISDUP="usb0",1,1'        │
 │   └─ modem connmand → oFono/RIL → CP (cellular processor)          │
-│        └─ CP activates PDP context 1 (APN "mobitel") and binds     │
+│        └─ CP activates PDP context 1 (APN "carrierbapn") and binds     │
 │           the bearer to the NCM instance named "usb0"              │
 │ modem runs a DHCP server on that NCM instance                      │
 └──────────────┬──────────────────────────────────────────────────────┘
                │ NCM data (same USB cable, different interface/altsetting)
                ▼
-  router usb0: 100.64.3.81/30, gw 100.64.3.82 → Mobitel CGNAT
+  router usb0: 100.64.3.81/30, gw 100.64.3.82 → Carrier B CGNAT
 ```
 
 Key architectural facts, each of which cost debugging time:
@@ -153,7 +156,7 @@ Execution order, with what actually ran on this box (from logread):
 | 3 | `json_load /etc/gcom/ncm.json; json_select spreadtrum` | ok |
 | 4 | replay `initialize[]` via gcom | `AT+CFUN=1`, `AT+CCED=2,8`, `AT+SPTTYROUTER=1` (all in log) |
 | 5 | pincode (unset → skipped) | — |
-| 6 | replay `configure[]` | `AT+CGDCONT=1,"IP","mobitel"` (in log) |
+| 6 | replay `configure[]` | `AT+CGDCONT=1,"IP","carrierbapn"` (in log) |
 | 7 | **if `mode` uci option set**: `json_select modes` → look up `setmode` | **the bug trigger — see §3** |
 | 8 | `json_get_vars connect` → replay via gcom | *silently skipped while bug active*; after fix: `AT+SPTZCMD="Y29ubmF…"=1,1` (dial) |
 | 9 | `proto_init_update usb0` + `ubus network add_dynamic` | creates `wwan_4` (dhcp) and, because `ipv6='auto'`, `wwan_6` (dhcpv6) |
@@ -240,10 +243,10 @@ the modem itself (`tz.profile` `AT+SPTESTMODEM=6,254` = auto, doc 07).
 
 ### What happened, minute by minute
 
-1. 12:15 — boot-time `ifup wwan` with old config (`apn hutch3g`, mode
+1. 12:15 — boot-time `ifup wwan` with old config (`apn carriercapn`, mode
    auto): no dial (§3), no routes.
-2. ~12:36 — APN changed to `mobitel` and interface bounced (via LuCI).
-   Still no dial (§3): log shows `CGDCONT=1,"IP","mobitel"` then straight
+2. ~12:36 — APN changed to `carrierbapn` and interface bounced (via LuCI).
+   Still no dial (§3): log shows `CGDCONT=1,"IP","carrierbapn"` then straight
    to `Setting up usb0` with no `Connecting modem`.
 3. 12:40–12:41 — `uci delete network.wwan.mode` + `ifup wwan` (the fix).
    Dial fired, `usb0` came up, `wwan_4` got 100.64.3.81/30 — **and its
@@ -251,9 +254,9 @@ the modem itself (`tz.profile` `AT+SPTESTMODEM=6,254` = auto, doc 07).
    metric 0**, i.e. same metric as the pppoe default.
 4. The pppoe default route was no longer in the table (only the usb0
    default remained). Side effects: the host-side session (SSH arriving
-   over the SLT pppoe path) died mid-command, and the house lost
+   over the ISP pppoe path) died mid-command, and the house lost
    internet. The operator restored service by hand:
-   `route add default gw 100.64.4.34 dev pppoe-slt_inter`.
+   `route add default gw 100.64.4.34 dev pppoe-isp_inter`.
 
 ### Why it happened (verified + theory)
 
@@ -271,7 +274,7 @@ the modem itself (`tz.profile` `AT+SPTESTMODEM=6,254` = auto, doc 07).
 ### Current intended routing state
 
 ```
-default via 100.64.4.34  dev pppoe-slt_inter   (metric 0, primary)
+default via 100.64.4.34  dev pppoe-isp_inter   (metric 0, primary)
 default via 100.64.3.82 dev usb0  metric 50  (secondary, failover-grade)
 ```
 
@@ -284,7 +287,7 @@ default via 100.64.3.82 dev usb0  metric 50  (secondary, failover-grade)
   every boot, and LuCI's Save & Apply then commits it; doc 14 §3.)
 - mwan3 is installed but not usable as-is: its `wan` section tracks a
   netifd interface literally named `wan` which doesn't exist in this
-  config (the pppoe iface is `slt_internet_wan`), and `wanb` is
+  config (the pppoe iface is `isp_internet_wan`), and `wanb` is
   disabled. Proper mwan3 failover = rename sections to real interface
   names + enable. Deliberately deferred (see open items).
 
@@ -303,7 +306,7 @@ default via 100.64.3.82 dev usb0  metric 50  (secondary, failover-grade)
   route table before/if after `ifup`. Lesson recorded: **any new uplink
   gets a non-zero metric before first `ifup`**.
 - **Operator intervention that restored service:** manual
-  `route add default gw … dev pppoe-slt_inter` (runtime-only, self-heals
+  `route add default gw … dev pppoe-isp_inter` (runtime-only, self-heals
   on reboot/pppoe restart when netifd re-adds its own default).
 
 ## 6. Persisted changes on the devices (cumulative, all sessions)
@@ -312,7 +315,7 @@ default via 100.64.3.82 dev usb0  metric 50  (secondary, failover-grade)
 
 | Change | By | Session |
 |---|---|---|
-| `wwan.apn='mobitel'` (was stale `hutch3g`) | operator (LuCI) | this one |
+| `wwan.apn='carrierbapn'` (was stale `carriercapn`) | operator (LuCI) | this one |
 | `wwan.mode` deleted (was `auto`; bug trigger, §3) | agent | this one |
 | `wwan.metric='50'` (route priority, §4) | agent | this one |
 
@@ -352,10 +355,10 @@ ping -c3 8.8.8.8               # default path (pppoe) still primary
 ## 8. Open items
 
 1. **mwan3 failover** — sections need renaming to real interfaces
-   (`slt_internet_wan` / `wwan`), `wanb` enabling, policy rules; only
-   then does the modem link take over automatically when SLT dies.
+   (`isp_internet_wan` / `wwan`), `wanb` enabling, policy rules; only
+   then does the modem link take over automatically when the ISP dies.
 2. **LTE absence** — link currently rides GSM/EDGE (CGNAT, high latency).
-   If Mobitel LTE is still invisible in known-LTE coverage, suspect
+   If Carrier B LTE is still invisible in known-LTE coverage, suspect
    `AT+SPLBAND=1,0,128,0,0,0` in `tz.profile` (doc 07).
 3. **`wwan_6` / ipv6='auto'** — dynamic dhcpv6 iface spawns each ifup;
    untested whether the modem serves v6 at all.

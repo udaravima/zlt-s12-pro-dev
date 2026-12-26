@@ -32,7 +32,8 @@ the PBX is [11-pbx-asterisk.md](../docs/11-pbx-asterisk.md)
 | `reference/` | Decompiled stock Tozed device tree |
 | `build.sh` | Builds the three `.apk` packages (and bare `.ko`s) into `build/` with the OpenWrt SDK |
 
-Quick start:
+**You only want the phone jack to work?** [try-it/](../try-it/README.md) does this with two commands.
+Quick start by hand:
 
 ```sh
 export SDK=/path/to/openwrt-sdk-25.12.6-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64   # the release your router runs

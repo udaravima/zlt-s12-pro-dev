@@ -1,5 +1,8 @@
 # ZLT S12 Pro — Debrief
 
+> Network operators are called Carrier A, B and C here. Their network codes (001-xx) and access
+> point names (`carrierapn` and the like) are placeholders: use your own operator's.
+
 *Written 2026-09-26 end-of-day, updated 2026-10-02, 2026-10-11 and 2026-12-22. A from-the-beginning
 briefing for someone (including a future session) who needs the whole picture
 fast. Pointers go to the numbered docs; this file tells the story.*
@@ -40,9 +43,9 @@ the points where they no longer match the router:
 
 | Topic | October | Now |
 |---|---|---|
-| SIM and network | Mobitel, 2G (EDGE) | **Dialog, LTE since 2026-12-20**: 1–8 Mbit/s down (doc 23 §7) |
-| Why LTE works now | thought to need another SIM *or* antenna work | The SIM is Dialog's. On 2026-12-08 the LTE network it found still refused it (doc 18 §2d); since a radio reset on 2026-12-20 it's accepted. Why isn't known |
-| APN | `mobitel` | `dialogbb`; the router puts it right after every modem restart |
+| SIM and network | Carrier B, 2G (EDGE) | **Carrier A, LTE since 2026-12-20**: 1–8 Mbit/s down (doc 23 §7) |
+| Why LTE works now | thought to need another SIM *or* antenna work | The SIM is Carrier A's. On 2026-12-08 the LTE network it found still refused it (doc 18 §2d); since a radio reset on 2026-12-20 it's accepted. Why isn't known |
+| APN | `carrierbapn` | `carrierapn`; the router puts it right after every modem restart |
 | ModemManager | always on ("hybrid") | **off**. By December it had the modem in state `failed`, and it probed the SMS port |
 | Route costs | fibre 10, modem 50 | fibre 10, LTE **20**, plus a watchdog and a failback hook (doc 18) |
 | Calls over the SIM | untried | the SIM is a line of the house phone system (doc 22); calls run over LTE |
@@ -55,7 +58,7 @@ the points where they no longer match the router:
 **Router**: MT7621, OpenWrt 25.12.5 (25.12.6 since the late-October reset,
 see below; apk, no opkg), 16 MB flash with a
 3.6 MB overlay that's 90% full, 121 MB tmpfs, 248 MB RAM. Primary WAN is
-PPPoE over SLT fibre (VLAN 20). Runs adbd at boot so we can reach the
+PPPoE over ISP fibre (VLAN 20). Runs adbd at boot so we can reach the
 modem. Busybox is old: nc can't listen, no timeout command.
 
 **Modem**: quad-core ARM Cortex-A7 (armv7l), kernel 4.4, 39 MB RAM + zram
@@ -76,15 +79,15 @@ bulk into the modem — it OOM-kills sshd.
   persisted across reboots).
 - **Full 128 MB NAND dump** of the modem on the host, md5-verified
   twice over (doc 06).
-- **Modem is carrier-unlocked**: Mobitel SIM tested — NOT simlocked, NOT
+- **Modem is carrier-unlocked**: Carrier B SIM tested — NOT simlocked, NOT
   network-locked, NOT band-locked. The Sep 26 "emergency-only" scare was a
-  persisted "LTE only" preference meeting Dialog-only LTE coverage (doc 07).
+  persisted "LTE only" preference meeting Carrier A-only LTE coverage (doc 07).
 - **4G question closed (Oct 2)**: forced LTE-only, the only visible network
-  is **Dialog LTE (413-11)**; the Mobitel SIM is refused registration on it
-  (cause 15 — national roaming denied). Mobitel LTE is not visible here at
+  is **Carrier A LTE (001-94)**; the Carrier B SIM is refused registration on it
+  (cause 15 — national roaming denied). Carrier B LTE is not visible here at
   all; no band mask exists (restored tz.profile `SPLBAND=0,0,0,0,0,0`).
-  4G here = Dialog SIM or antenna repositioning. Nothing left to configure.
-  *2026-12-22:* a Dialog SIM it was, though "nothing left to configure" was
+  4G here = Carrier A SIM or antenna repositioning. Nothing left to configure.
+  *2026-12-22:* a Carrier A SIM it was, though "nothing left to configure" was
   wrong: SMS on LTE needed `AT+CEMODE=2` (doc 23 §7).
 - **Backup internet via the modem, as a hybrid** (doc 08 + Oct 2 update):
   ModemManager runs permanently (LuCI/SIM state, EDGE registered) while
@@ -115,7 +118,7 @@ bulk into the modem — it OOM-kills sshd.
 **1. Why the modem looked locked when it wasn't (doc 07).** A LTE-only
 preference, persisted in the modem's own boot file (`tz.profile`
 `AT+SPTESTMODEM=3,254`), met a spot where the only visible LTE network
-was Dialog's — the SIM was Mobitel. National roaming denied →
+was Carrier A's — the SIM was Carrier B. National roaming denied →
 emergency-only. Switching to auto / GSM made it register home instantly.
 The `mode` lives on the modem; writes go via oFono/dbus because the CP
 refuses SPTESTMODEM from any other AT channel.
@@ -139,11 +142,11 @@ The operator restored it manually; the durable fix is `wwan.metric=50`
 Lesson recorded: never bring up a new uplink with metric 0.
 
 **4. The 4G question, answered twice over (Oct 2).** Sep 26's theory was
-"maybe a band mask hides Mobitel LTE" (tz.profile had `SPLBAND=1,0,128,0,0,0`,
+"maybe a band mask hides Carrier B LTE" (tz.profile had `SPLBAND=1,0,128,0,0,0`,
 unreadable live). Oct 2 killed the theory twice: the vendor-restored
 tz.profile has **no mask** (`0,0,0,0,0,0`), and a forced LTE-only scan sees
-exactly one network — Dialog LTE (413-11) — which the Mobitel SIM is
-forbidden to register on (cause 15). Mobitel LTE simply isn't broadcast
+exactly one network — Carrier A LTE (001-94) — which the Carrier B SIM is
+forbidden to register on (cause 15). Carrier B LTE simply isn't broadcast
 here. The blocker was never config; it's coverage + which SIM you hold.
 
 **5. The route that vanished (Oct 2, unresolved).** After a pppoe restart,
@@ -196,15 +199,15 @@ start. One changed line fixed it. Lesson: "registered" is not one state.
 - Docs: README = living status; numbered docs = historical records.
 - **Phone port loads late with a crash marker**, never from `/etc/modules.d`:
   the kernel panics on oops, so an early crash would boot-loop the router.
-- **PBX stays LAN-only; `voip_br` (SLT VoIP VLAN) stays disabled** until the
-  owner decides on the SLT trunk. SIP passwords live only on the router.
+- **PBX stays LAN-only; `voip_br` (ISP VoIP VLAN) stays disabled** until the
+  owner decides on the ISP trunk. SIP passwords live only on the router.
 
 ## Persisted changes made to the devices (cumulative)
 
 Router (`/etc/config/network`): `wwan` = proto ncm, device `/dev/ttyUSB3`,
-apn mobitel, pdptype IP, metric 50, delay 5, ifname usb0 (plus inert
+apn carrierbapn, pdptype IP, metric 50, delay 5, ifname usb0 (plus inert
 `multipath='backup'` leftover); `wwan.mode` deleted (doc 08 §3 bug);
-`slt_internet_wan.metric='10'`. Router (other): mwan3 `wwan` section
+`isp_internet_wan.metric='10'`. Router (other): mwan3 `wwan` section
 deleted (config file inert — package not installed);
 `/etc/hotplug.d/iface/99-wwan-ping` keepalive script; crontab entry pinging
 the usb0 gateway every minute (hardcoded IP — fragile). Modem
@@ -250,7 +253,7 @@ an Asterisk restart. The previous `world` and installed list are in
 
 Router and modem, December: the mobile line (package `mobiletrunk`, doc 22),
 modem recovery (`/usr/sbin/modem-restart`, a USB hook, a cron line, doc 23),
-ModemManager off, `network.wwan.apn=dialogbb`, `sqm.lte` 20000/10000, quieter
+ModemManager off, `network.wwan.apn=carrierapn`, `sqm.lte` 20000/10000, quieter
 smsd and cron logging (doc 23 §6). On the modem: the guard (doc 02) and
 `AT+CEMODE=2` in `tz.profile` (backup `tz.profile.bak-20261220` beside it).
 
@@ -259,7 +262,7 @@ smsd and cron logging (doc 23 §6). On the modem: the guard (doc 02) and
 1. **usb0 route-vanish** (Oct 2 regression; *handled since 2026-12-13: the
    watchdog re-dials when it happens, cause unknown*): after a pppoe restart, wwan_4's
    default route disappears (IP stays, netifd route array empties).
-   Reproduce cleanly with `ifdown/ifup slt_internet_wan`, find the cause,
+   Reproduce cleanly with `ifdown/ifup isp_internet_wan`, find the cause,
    then make the keepalive gateway-agnostic (it hardcodes the DHCP
    gateway). Until then: check `ip route show default` after every pppoe
    restart. *2026-11-18:* wwan had `defaultroute '0'`, metric 20, and
@@ -275,8 +278,8 @@ smsd and cron logging (doc 23 §6). On the modem: the guard (doc 02) and
 1b. **A sent text can cut the LTE session** (2 of 6 texts on 2026-12-22). A
    hook now re-dials 20 s later instead of after 5-10 minutes (doc 18 §2f).
    Healed a faked drop in 33 s; not seen on a real one yet.
-2. ~~**4G direction**~~: settled. Dialog SIM on Dialog LTE since 2026-12-20
-   (doc 23 §7). What limits the speed is interference between Dialog's own
+2. ~~**4G direction**~~: settled. Carrier A SIM on Carrier A LTE since 2026-12-20
+   (doc 23 §7). What limits the speed is interference between Carrier A's own
    towers and the busy hours, so another place in the house or a directional
    antenna could still help.
 3. **Voice/SMS exercise**: SMS round trip done 2026-10-13 with smstools3
@@ -284,7 +287,7 @@ smsd and cron logging (doc 23 §6). On the modem: the guard (doc 02) and
    now works through the router's own SLIC and Asterisk, docs 09–11.)
    *Voice done 2026-12-17:* calls over the SIM, both ways (doc 22).
 3a. **PBX follow-ups** (doc 11 §11): echo cancellation for apps, the
-   Sri Lanka bell cadence, SLT SIP trunk (deferred).
+   Sri Lanka bell cadence, ISP SIP trunk (deferred).
 4. **Router hygiene**: luci-theme-bootstrap (1.5 MB = 45% of overlay),
    `*.bak-*` files, `.apk-new` orphans. The duplicate `wwan` entries in the
    firewall zone come from a stock board script at every boot (doc 14 §3);
@@ -312,15 +315,15 @@ smsd and cron logging (doc 23 §6). On the modem: the guard (doc 02) and
 
 USB mass storage (gadget lacks f_mass_storage), NFS/9p/CIFS/sshfs (no
 kernel support / no sftp-server), ext4 loop images (no ext4 in kernel),
-SLT VoIP VLAN 10 (no DHCP offer — needs SLT provisioning), SMS via oFono
+ISP VoIP VLAN 10 (no DHCP offer — needs ISP provisioning), SMS via oFono
 (no MessageManager atom), SPTESTMODEM writes from the router AT channel
 (CP-refused; dbus only), **all-ModemManager data** (MM builds a PPP
 bearer; firmware has no PPP server — LCP timeout after 30 s), **band-mask
 hunting** (Oct 2: no mask exists; the LTE blocker is coverage + SIM.
 *2026-12-22:* locking a band doesn't make LTE faster either, doc 23 §7),
-**Mobitel 4G at this location** (LTE-only scan sees Dialog 413-11 only;
-Mobitel SIM roaming-denied there — needs Dialog SIM or antenna),
-**`dialogbb` in the modem's `tz.profile`** (ignored at the join; the router
+**Carrier B 4G at this location** (LTE-only scan sees Carrier A 001-94 only;
+Carrier B SIM roaming-denied there — needs Carrier A SIM or antenna),
+**`carrierapn` in the modem's `tz.profile`** (ignored at the join; the router
 rejoins instead, doc 23 §7), **`AT+CFUN=1,1` as a modem restart** (it only
 resets the radio).
 

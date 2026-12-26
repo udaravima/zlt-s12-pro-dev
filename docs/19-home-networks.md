@@ -354,8 +354,8 @@ yet:
   per-device traffic.
 - **The wan zone is wider than "the internet".** `iot → wan` and `guest → wan`
   cover every network in the wan zone, including the ISP service VLANs
-  (`slt_voip_wan`, `slt_iptv_wan`) and `wwan2`. Latent today (no offer on VLAN
-  10, no device on `wwan2`); if SLT ever provisions them, add block rules for
+  (`isp_voip_wan`, `isp_iptv_wan`) and `wwan2`. Latent today (no offer on VLAN
+  10, no device on `wwan2`); if the ISP ever provisions them, add block rules for
   them.
 - `/etc/config/https-dns-proxy.apk-new` is a leftover default config; delete
   it if you like. The kept config still names the old `lan_int`

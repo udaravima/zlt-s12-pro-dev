@@ -640,7 +640,7 @@ check restart_ticks_refresh_lock "$(sort -n "$T/ages" | tail -n 1 | awk '{ print
 echo "== APN rejoin (network.wwan.apn vs what the network assigned)"
 # pworld <assigned>: a healthy modem that came back 200 s ago, fibre and LTE up
 pworld() {
-	awrld; world_gsm; : > "$T/smsd_enabled"; echo 'network.wwan.apn=dialogbb' >> "$T/uci"
+	awrld; world_gsm; : > "$T/smsd_enabled"; echo 'network.wwan.apn=carrierapn' >> "$T/uci"
 	stub ifstatus 'grep -qx "$1" "$T/down" 2>/dev/null || printf "\"up\": true,\n\"l3_device\": \"usb0\",\n"'
 	: > "$T/down"; mkdir -p "$MR_RUN"; echo $(( $(now) - 200 )) > "$MR_RUN/returned"; assigned "$1"
 }
@@ -650,10 +650,10 @@ rejoined() { grep -c '^at AT+SPREATTACH$' "$T/calls"; }
 dialled() { grep -c '^ifup wwan$' "$T/calls"; }
 lockst() { [ -d "$MR_LOCK" ] && echo locked || echo free; }
 later() { MR_NOW=$((MR_NOW + $1)); export MR_NOW; }
-P=ppwap.MNC002.MCC413.GPRS
+P=prepaidapn.MNC092.MCC001.GPRS
 pworld $P; main check
 check apn_wrong_rejoins_and_dials "$(asked)|$(rejoined)|$(dialled)|$(lockst)" "1|1|1|free"
-check apn_rejoin_logged "$(grep -c 'assigned APN ppwap.*dialogbb' "$T/log_lines")" 1
+check apn_rejoin_logged "$(grep -c 'assigned APN prepaidapn.*carrierapn' "$T/log_lines")" 1
 later 3600; main check; main check
 check apn_one_rejoin_per_return "$(asked)|$(rejoined)" "1|1"
 echo $(( $(now) - 130 )) > "$MR_RUN/returned"; main check
@@ -661,9 +661,9 @@ check apn_rejoins_after_next_return "$(rejoined)" 2
 later 900; echo $(( $(now) - 130 )) > "$MR_RUN/returned"; main check
 check apn_waits_half_an_hour_between_rejoins "$(rejoined)" 2
 later 1000; main check; check apn_then_rejoins "$(rejoined)" 3
-pworld DialogBB.MNC002.MCC413.GPRS; main check; main check
+pworld CarrierAPN.MNC092.MCC001.GPRS; main check; main check
 check apn_right_leaves_it_alone "$(asked)|$(rejoined)|$(dialled)|$(lockst)" "1|0|0|free"
-pworld dialogbb2.MNC002.MCC413.GPRS; main check; check apn_prefix_is_not_a_match "$(rejoined)" 1
+pworld carrierapn2.MNC092.MCC001.GPRS; main check; check apn_prefix_is_not_a_match "$(rejoined)" 1
 pworld x; : > "$T/apn_out"; main check; main check; main check; main check; main check
 check apn_unreadable_three_tries "$(asked)|$(rejoined)|$(dialled)|$(lockst)" "3|0|0|free"
 pworld x; : > "$T/apn_out"; main check; assigned $P; main check
@@ -675,7 +675,7 @@ pworld $P; rm -f "$MR_RUN/returned"; main check; check apn_no_return_asks_nothin
 pworld $P; echo garbage > "$MR_RUN/returned"; main check; check apn_garbage_return_asks_nothing "$(asked)" 0
 pworld $P; echo $(( $(now) - 60 )) > "$MR_RUN/returned"; main check; check apn_waits_two_minutes "$(asked)" 0
 pworld $P; echo $(( $(now) + 5000 )) > "$MR_RUN/returned"; main check; check apn_future_return_waits "$(asked)" 0
-pworld $P; echo slt_internet_wan > "$T/down"; main check; check apn_not_while_the_fibre_is_down "$(asked)" 0
+pworld $P; echo isp_internet_wan > "$T/down"; main check; check apn_not_while_the_fibre_is_down "$(asked)" 0
 pworld $P; echo wwan > "$T/down"; main check; check apn_not_while_wwan_is_down "$(asked)" 0
 pworld $P; echo wwan_4 > "$T/down"; main check; check apn_not_without_an_address "$(asked)" 0
 pworld $P; echo 1 > "$MR_LTE_MISSES"; main check; check apn_not_while_lte_is_failing "$(asked)" 0
@@ -686,12 +686,12 @@ pworld $P; echo ': > "$MR_CALLFLAG"' > "$T/apn_hook"; main check
 check apn_call_before_the_rejoin_wins "$(asked)|$(rejoined)|$(dialled)|$(lockst)" "1|0|0|free"
 pworld $P; echo ': > "$MR_CALLFLAG"' > "$T/gcom_hook"; main check
 check apn_call_during_the_rejoin_is_not_cut "$(rejoined)|$(dialled)|$(lockst)" "1|0|free"
-pworld $P; mkdir "$MR_LOCK"; ( unset MR_NOW; apn_rejoin_body dialogbb 1 0 )
+pworld $P; mkdir "$MR_LOCK"; ( unset MR_NOW; apn_rejoin_body carrierapn 1 0 )
 check apn_stands_back_from_a_restart "$(asked)|$(lockst)" "0|locked"
-backdate "$MR_LOCK"; ( unset MR_NOW; apn_rejoin_body dialogbb 1 0 )
+backdate "$MR_LOCK"; ( unset MR_NOW; apn_rejoin_body carrierapn 1 0 )
 check apn_takes_over_a_dead_lock "$(asked)|$(lockst)" "1|free"
 pworld $P; echo 'sleep 2' > "$T/apn_hook"
-( apn_rejoin_body dialogbb 1 0 ) & _p=$!
+( apn_rejoin_body carrierapn 1 0 ) & _p=$!
 sleep 1; _l=$(lockst); command kill -TERM "$_p"; wait "$_p" 2>/dev/null
 check apn_killed_midway_frees_the_lock "$_l|$(rejoined)|$(lockst)" "locked|0|free"
 

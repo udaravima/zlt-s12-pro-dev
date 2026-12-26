@@ -54,7 +54,7 @@ T(conf_missing)
 	struct mt_conf c;
 	CHECK(conf_load("/nonexistent", &c) == 1);
 	CHECK(c.enabled); CHECK_STR(c.second, ""); CHECK(!c.second_rejected);
-	CHECK_STR(c.fibre, "slt_internet_wan"); CHECK(c.nemergency == 4);
+	CHECK_STR(c.fibre, "isp_internet_wan"); CHECK(c.nemergency == 4);
 	CHECK_STR(c.emergency[0], "119"); CHECK_STR(c.emergency[1], "110");
 	CHECK_STR(c.emergency[2], "1990"); CHECK_STR(c.emergency[3], "112");
 }
@@ -63,7 +63,7 @@ T(conf_unreadable)
 {
 	struct mt_conf c;
 	CHECK(conf_load("/tmp", &c) == -1);   /* a directory: exists, cannot be read */
-	CHECK(c.enabled); CHECK(c.nemergency == 4); CHECK_STR(c.fibre, "slt_internet_wan");
+	CHECK(c.enabled); CHECK(c.nemergency == 4); CHECK_STR(c.fibre, "isp_internet_wan");
 }
 
 T(conf_bad_second)
@@ -104,7 +104,7 @@ T(conf_fibre)
 	CHECK(load_text("config trunk 'main'\n\toption fibre 'wan.6-x'\n", &c) == 0);
 	CHECK_STR(c.fibre, "wan.6-x");
 	CHECK(load_text("config trunk 'main'\n\toption fibre 'a b;c'\n", &c) == 0);
-	CHECK_STR(c.fibre, "slt_internet_wan");
+	CHECK_STR(c.fibre, "isp_internet_wan");
 }
 
 T(conf_emergency_replaces)
@@ -175,7 +175,7 @@ T(conf_syntax)
 	snprintf(buf, sizeof buf, "config trunk 'main'\n\toption fibre \"%s\"\n\toption second 7\n"
 		 "option enabled 0 # off\r\n", longline);
 	CHECK(load_text(buf, &c) == 0);
-	CHECK_STR(c.fibre, "slt_internet_wan");   /* over-long line ignored */
+	CHECK_STR(c.fibre, "isp_internet_wan");   /* over-long line ignored */
 	CHECK_STR(c.second, "7"); CHECK(!c.enabled);
 	/* options before any section, or in another section, are ignored */
 	CHECK(load_text("option second '1'\nconfig other 'main'\n\toption second '2'\n"

@@ -82,7 +82,7 @@ static void defaults(struct mt_conf *c)
 {
 	memset(c, 0, sizeof *c);
 	c->enabled = true;
-	strcpy(c->fibre, "slt_internet_wan");
+	strcpy(c->fibre, "isp_internet_wan");
 	strcpy(c->emergency[0], "119");
 	strcpy(c->emergency[1], "110");
 	strcpy(c->emergency[2], "1990");

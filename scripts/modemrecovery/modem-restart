@@ -91,7 +91,7 @@ smsd_state() {
 call_active() { [ -f "$MR_CALLFLAG" ] && [ ! -L "$MR_CALLFLAG" ] && [ -O "$MR_CALLFLAG" ] && [ "$(file_age "$MR_CALLFLAG")" -lt 7200 ]; }
 
 fibre_up() {
-	ifstatus "$(uci -q get housemsg.watch.fibre_iface 2>/dev/null || echo slt_internet_wan)" 2>/dev/null | grep -q '"up": true'
+	ifstatus "$(uci -q get housemsg.watch.fibre_iface 2>/dev/null || echo isp_internet_wan)" 2>/dev/null | grep -q '"up": true'
 }
 
 # run_dir_ok: refuse symlinked run dir or lock (a low-privilege user could plant one);

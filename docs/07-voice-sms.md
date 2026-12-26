@@ -1,11 +1,14 @@
 # 07 — Voice, SMS, VoIP: what the hardware can actually do
 
+> Network operators are called Carrier A, B and C here. Their network codes (001-xx) and access
+> point names (`carrierapn` and the like) are placeholders: use your own operator's.
+
 Investigated live on 2026-09-26. Everything below was verified on the boxes.
 
-> **Update 2026-09-26 (SIM test):** a **Mobitel** SIM was inserted and tested
+> **Update 2026-09-26 (SIM test):** a **Carrier B** SIM was inserted and tested
 > live — see the "SIM test — lock check" section at the end. Verdict: **not
 > SIM-locked, not network-locked, not band-locked (GSM)**. The modem is now
-> registered on Mobitel GSM. The original no-SIM sections below are kept as
+> registered on Carrier B GSM. The original no-SIM sections below are kept as
 > the historical record.
 
 > **Update 2026-10-02 (4G test + tz.profile restore):** two things below are
@@ -17,14 +20,14 @@ Investigated live on 2026-09-26. Everything below was verified on the boxes.
 > restore mechanism is unknown; tz.profile edits are therefore **fragile**.
 > (2) A controlled LTE-only test (runtime dbus flip, no reboot) settled the
 > LTE question: with the modem forced LTE-only, the scan sees exactly one
-> network — `+COPS: (1,"","","41311",7)` — i.e. **Dialog LTE** (413-11 is
-> Dialog's LTE PLMN, per the Sep 26 finding), **not Mobitel**. The Mobitel
-> SIM (IMSI 41301…) is refused registration on it: CEREG status 8,
+> network — `+COPS: (1,"","","00194",7)` — i.e. **Carrier A LTE** (001-94 is
+> Carrier A's LTE PLMN, per the Sep 26 finding), **not Carrier B**. The Carrier B
+> SIM (IMSI 00191…) is refused registration on it: CEREG status 8,
 > `+SPERROR: 1,15` (cause 15 — no suitable cells / roaming denied), COPS? = 0.
 > WCDMA-only registers to nothing at this location. GSM-only registers home
-> (41301) instantly at 70% signal. **Verdict: Mobitel LTE is not even
+> (00191) instantly at 70% signal. **Verdict: Carrier B LTE is not even
 > visible here — 4G on this SIM at this location is impossible; 4G requires
-> a Dialog SIM or antenna repositioning toward Mobitel LTE coverage.** The
+> a Carrier A SIM or antenna repositioning toward Carrier B LTE coverage.** The
 > band-mask theory is disproven (no mask, and the network is visible anyway —
 > it's registration that's denied). Runtime state left: TechnologyPreference
 > "GSM only" (dbus, reverts on modem reboot).
@@ -43,7 +46,7 @@ Investigated live on 2026-09-26. Everything below was verified on the boxes.
 | SMS | **ready, blocked on SIM** | `sms_tool` + working AT port (`/dev/ttyUSB0`) |
 | Cellular calls (dial/hangup/answer) | **ready, blocked on SIM** | oFono `VoiceCallManager` on modem + AT commands |
 | Call audio on RJ11 handset | **unverified wiring** → *2026-10-08: SLIC found on the router; rings, tone, hook, clip playback work (doc 09)* | audio chain exists; no SLIC chip found — see RJ11 section |
-| VoIP over SLT VLAN 10 | **dead end for now** | VLAN exists, but no DHCP offer; no SIP client anywhere |
+| VoIP over ISP VLAN 10 | **dead end for now** | VLAN exists, but no DHCP offer; no SIP client anywhere |
 
 ## AT command channel (the control path)
 
@@ -83,10 +86,10 @@ Investigated live on 2026-09-26. Everything below was verified on the boxes.
   (SIM not inserted). `AT+CEREG?` → `2,8` (registered emergency-only, LTE).
   `AT+CSQ` → `5,99`.
 - Stale history in `/mnt/userdata/data/ril.ini`: earlier registration on
-  **Dialog (41311)** with PDP IP 10.0.0.180 and Dialog DNS — from a
+  **Carrier A (00194)** with PDP IP 10.0.0.180 and Carrier A DNS — from a
   previous SIM era; not current state.
-- Router `wwan` interface has `apn 'hutch3g'` — **wrong for Dialog**; set
-  the correct Dialog APN before using LTE failover once a SIM is in.
+- Router `wwan` interface has `apn 'carriercapn'` — **wrong for Carrier A**; set
+  the correct Carrier A APN before using LTE failover once a SIM is in.
 - oFono `SimManager`: `Present=false`. ModemManager's unlock-check timeout
   (above) is consistent with a SIM-less modem.
 
@@ -112,7 +115,7 @@ Investigated live on 2026-09-26. Everything below was verified on the boxes.
   ```
 - `RadioSettings`: TechnologyPreference "LTE only"; available GSM/WCDMA/CDMA.
   Kernel cmdline `ltemode=lcsfb` → **CS fallback**: circuit-switched calls
-  drop to 2G/3G (Dialog has legacy networks). Emergency numbers list is
+  drop to 2G/3G (Carrier A has legacy networks). Emergency numbers list is
   populated (08, 112, 911 …).
 - oFono runtime config lives in `/mnt/userdata/data/ofono/`
   (radiosetting: TechnologyPreference=11, autoLoadApnMode=1).
@@ -171,18 +174,18 @@ hardware. Two hypotheses:
 Verdict requires a live call test (see next steps). A physical look at the
 PCB around the RJ11 would also settle it.
 
-## VoIP over SLT VLAN 10 — dead end for now
+## VoIP over ISP VLAN 10 — dead end for now
 
 - `VOIP_Net` bridge = lan1 + wan.10; the stock config had `voip_br` with
   **proto dhcp** — the stock router itself was the SIP endpoint (a TOZED
   VoIP client in their firmware, gone since the vanilla OpenWrt flash).
-- Live probe 2026-09-26 (temporarily enabled `slt_voip_wan` dhcp on
+- Live probe 2026-09-26 (temporarily enabled `isp_voip_wan` dhcp on
   wan.10, then reverted): udhcpc broadcast 4 discovers over ~12 s,
-  **no offer** → SLT is not serving the VoIP VLAN on this line (stock TOZED
+  **no offer** → the ISP is not serving the VoIP VLAN on this line (stock TOZED
   also shipped it disabled).
 - No SIP stack exists on the modem either: no SIP strings in `atrouter`,
   nothing listening on 5060.
-- If ever wanted: needs SLT-side provisioning + SIP credentials, plus a
+- If ever wanted: needs ISP-side provisioning + SIP credentials, plus a
   SIP client; RJ11 audio integration would run through the modem's ALSA
   cards (saudiovoip/sprdphone) — a cross-compiled baresip/pjsua on
   `/mnt/userdata` is the plausible route.
@@ -203,12 +206,12 @@ logread traces, and the DHCP probe of wan.10.
 
 ## Next steps
 
-1. ~~Insert a SIM → verify `AT+CPIN?` = READY~~ — done 2026-09-26 (Mobitel,
+1. ~~Insert a SIM → verify `AT+CPIN?` = READY~~ — done 2026-09-26 (Carrier B,
    see SIM test section; registered on GSM, `AT+CNUM` returns nothing — no
    MSISDN stored on the SIM).
-2. Set a Mobitel APN in `CGDCONT` and router `wwan` (both currently blank /
-   stale `hutch3g`) before using packet data. Confirm the exact APN string
-   from Mobitel's own docs when enabling data.
+2. Set a Carrier B APN in `CGDCONT` and router `wwan` (both currently blank /
+   stale `carriercapn`) before using packet data. Confirm the exact APN string
+   from Carrier B's own docs when enabling data.
 3. SMS round-trip: `sms_tool send/recv/status` + a `ussd` test.
 4. Call test: handset on RJ11, `ATD…;` from a second phone, check audio
    both ways, `/sys/class/switch/h2w/state` on off-hook, and whether an
@@ -217,17 +220,17 @@ logread traces, and the DHCP probe of wan.10.
    it initializes once a SIM is present).
 6. RAT preference persistence: after a modem reboot the TechnologyPreference
    reverts to "LTE only" (`persist.radio.modem.workmode = 3,254` in
-   `/mnt/userdata/data/ril.ini`), which leaves a Mobitel SIM in
+   `/mnt/userdata/data/ril.ini`), which leaves a Carrier B SIM in
    emergency-only here. Either change that value (ril.ini is persistent
    userdata) or set GSM mode at boot via the autostart mechanism (see 05).
 7. Optional: wire `blue:phone` LED to call state; oFono dial/answer script
    on the modem (dbus-send is enough).
 
-## SIM test — lock check (Mobitel SIM, 2026-09-26)
+## SIM test — lock check (Carrier B SIM, 2026-09-26)
 
 > This section supersedes the no-SIM "SIM state" facts above.
 
-A Mobitel SIM (ICCID `-`, IMSI `-`) was
+A Carrier B SIM (ICCID `-`, IMSI `-`) was
 inserted. Question asked: is the modem SIM-locked, network-locked, or
 band-locked? **Answer: none of those.** What looked like a lock was a
 mode setting plus RF:
@@ -237,10 +240,10 @@ mode setting plus RF:
   `PP` (service provider), `PC` (corporate). (`PF` returns 255 = query
   unsupported, not a lock.)
 - **Not network-locked (carrier whitelist)**: with RAT preference switched
-  to "GSM only" the modem **registered on Mobitel as its HOME network**
-  (`+CREG: 1` / `+COPS: 0,0,"Mobitel"` / `+SPNWNAME: 413,01,"Mobitel"`),
-  and a GSM scan sees all three national operators: Mobitel `41301`,
-  Hutch `41308`, Dialog `41302`. A Dialog-branded lock would have refused
+  to "GSM only" the modem **registered on Carrier B as its HOME network**
+  (`+CREG: 1` / `+COPS: 0,0,"Carrier B"` / `+SPNWNAME: 001,91,"Carrier B"`),
+  and a GSM scan sees all three national operators: Carrier B `00191`,
+  Carrier C `00193`, Carrier A `00192`. A Carrier A-branded lock would have refused
   registration.
 - **Not band-locked on GSM**: registration + scan above prove the GSM 900
   layer is open. LTE caveat below.
@@ -248,22 +251,22 @@ mode setting plus RF:
   TechnologyPreference **"LTE only"** (persisted as
   `persist.radio.modem.workmode = 3,254` in
   `/mnt/userdata/data/ril.ini`). In LTE-only mode the scan sees exactly
-  one PLMN: `41311` (Dialog LTE — Dialog broadcasts a separate LTE PLMN
-  41311; its 2G/3G PLMN is 41302, confirmed by the GSM scan). The signal
-  there is weak (`+CSQ: 6` ≈ −104 dBm), and a Mobitel SIM on Dialog =
+  one PLMN: `00194` (Carrier A LTE — Carrier A broadcasts a separate LTE PLMN
+  00194; its 2G/3G PLMN is 00192, confirmed by the GSM scan). The signal
+  there is weak (`+CSQ: 6` ≈ −104 dBm), and a Carrier B SIM on Carrier A =
   national-roaming denied → `CEREG 2,8` emergency-only. That *looked* like
   a lock but wasn't.
 - **RF reality at this location**: GSM 900 is strong (`+CSQ: 21` ≈ −67 dBm
-  on Mobitel). **No WCDMA detected** ("WCDMA only" scan: zero networks,
-  `+CSQ: 0`). **No Mobitel LTE visible** (LTE-only scan with the Mobitel
-  SIM found only Dialog's 41311). Undetermined whether missing Mobitel LTE
+  on Carrier B). **No WCDMA detected** ("WCDMA only" scan: zero networks,
+  `+CSQ: 0`). **No Carrier B LTE visible** (LTE-only scan with the Carrier B
+  SIM found only Carrier A's 00194). Undetermined whether missing Carrier B LTE
   is pure coverage/antenna placement or an LTE band-mask in NV — the AT
   set has no band-query command (SPBAND/CBAND/^BAND all unsupported). GSM
   disproves a general band lock; LTE bands remain unverified.
 - **Packet data**: `AT+CGATT?` → 1 (GPRS attached); the network even
   activated a PDP context with blank CGDCONT APNs (contexts 1–11 all
   APN-less; context 11 = IMS). No MSISDN on SIM (`AT+CNUM` empty).
-- **Live state left behind**: registered on Mobitel GSM (auto COPS),
+- **Live state left behind**: registered on Carrier B GSM (auto COPS),
   PS-attached, TechnologyPreference = "GSM only" (set via oFono dbus).
   This does **not** survive a modem reboot — see next steps item 6.
   ModemManager was stopped for the AT probes and left stopped.
@@ -323,19 +326,19 @@ How it was done and what was learned:
   adb/ssh drop for ~2 min, USB re-enumerates, adbd auto-reconnects;
   router's own internet unaffected). After reboot:
   TechnologyPreference = "LTE/GSM/WCDMA auto", `AT+SPTESTMODEM?` →
-  `6,254`, `AT+COPS?` → registered "Mobitel" GSM (home). In auto mode
-  the modem scans both PLMNs, rejects Dialog LTE (roaming denied) and
-  camps on Mobitel GSM — it will use Mobitel LTE automatically wherever
+  `6,254`, `AT+COPS?` → registered "Carrier B" GSM (home). In auto mode
+  the modem scans both PLMNs, rejects Carrier A LTE (roaming denied) and
+  camps on Carrier B GSM — it will use Carrier B LTE automatically wherever
   it is receivable.
 - *Answered 2026-12-22 (doc 23 §7):* `1,0,128,0,0,0` locks the modem to **band 40**
-  (2310 MHz, Dialog's home broadband), so it did hide every other LTE band.
+  (2310 MHz, Carrier A's home broadband), so it did hide every other LTE band.
 - **Caveat — possible LTE band restriction**: `tz.profile` also sets
   `AT+SPLBAND=1,0,128,0,0,0` at every boot. `AT+SPLBAND?` read is
   refused (`+CME ERROR: 4`), so whether this masks LTE bands (and
-  explains why no Mobitel LTE is visible here) is unverified. If a
-  Mobitel-LTE location is ever tested and LTE still doesn't register,
+  explains why no Carrier B LTE is visible here) is unverified. If a
+  Carrier B-LTE location is ever tested and LTE still doesn't register,
   clear/change that line first.
-- **Live state left behind**: modem in auto mode, registered on Mobitel
+- **Live state left behind**: modem in auto mode, registered on Carrier B
   GSM, `tz.profile` patched. The brief "WCDMA only" test during mapping
   dropped registration but was immediately followed by the auto switch.
   ModemManager on the router remains stopped.

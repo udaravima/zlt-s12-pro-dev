@@ -1,5 +1,8 @@
 # 18 — LTE takes over when the fibre goes, and hands back when it returns
 
+> Network operators are called Carrier A, B and C here. Their network codes (001-xx) and access
+> point names (`carrierapn` and the like) are placeholders: use your own operator's.
+
 Set up and tested live on 2026-11-18. Script:
 [`scripts/router_lte_failover.sh`](../scripts/router_lte_failover.sh)
 (`status` read-only, `apply`, and `test SECS` for a simulated fibre cut that
@@ -33,7 +36,7 @@ always sends traffic down the cheapest route that exists.
 
 | Route | Device | Cost |
 |---|---|---|
-| fibre (`slt_internet_wan`, PPPoE) | `pppoe-slt_inter` | 10 |
+| fibre (`isp_internet_wan`, PPPoE) | `pppoe-isp_inter` | 10 |
 | LTE (`wwan`; its address lives on `wwan_4`) | `usb0` | 20 |
 
 **The switch happens because the fibre's route disappears:**
@@ -130,14 +133,14 @@ offline, not just the guests. The carrier had dropped the data session
 without the modem or netifd noticing. One re-dial (`ifup wwan`, at 19:24)
 fixed it: 4/4 pings, 136–255 ms.
 
-**SIM and APN.** The SIM is Dialog (`mmcli`: operator 41302). `network.wwan`
-has **no APN**: the dial sends `AT+CGDCONT=1,"IP"`, so Dialog's network
+**SIM and APN.** The SIM is Carrier A (`mmcli`: operator 00192). `network.wwan`
+has **no APN**: the dial sends `AT+CGDCONT=1,"IP"`, so Carrier A's network
 picks the default for the SIM's plan, and that worked after the re-dial.
-Left unset on purpose. Dialog's own APN page lists `dialogbb` for postpaid
-and `ppwap` for prepaid, and setting the wrong one for the plan could
-break data. *Update 2026-12-22:* the network accepts `dialogbb` on this SIM too, with
+Left unset on purpose. Carrier A's own APN page lists `carrierapn` for postpaid
+and `prepaidapn` for prepaid, and setting the wrong one for the plan could
+break data. *Update 2026-12-22:* the network accepts `carrierapn` on this SIM too, with
 no proven speed difference. The owner chose it, so `network.wwan.apn` is now
-`dialogbb`; setting it takes more than the dial (doc 23 §7). (The `mobitel` APN in doc 08 belonged to the earlier Mobitel
+`carrierapn`; setting it takes more than the dial (doc 23 §7). (The `carrierbapn` APN in doc 08 belonged to the earlier Carrier B
 SIM.)
 
 **Fix, applied 19:26** (backup `/root/backups/lte-failover-20261208-192605-11435/`):
@@ -220,7 +223,7 @@ speed.cloudflare.com, with ping out of usb0 running alongside):
 under a cap.
 
 **Why it's this slow.** The modem answered on the free AT port `ttyUSB0`:
-`+COPS: 0,0,"Dialog",3`. Access technology 3 is GSM with EGPRS, which is
+`+COPS: 0,0,"Carrier A",3`. Access technology 3 is GSM with EGPRS, which is
 **EDGE (2G)**. `CREG` and `CGREG` say the same. The signal is fine
 (`+CSQ: 23`, about −67 dBm). The radio preference isn't to blame either:
 `AT+SPTESTMODEM: 6,254`, oFono `TechnologyPreference "LTE/GSM/WCDMA auto"`,
@@ -230,14 +233,14 @@ and `ril.ini` `workmode = 6,254` all say auto.
 forced through oFono on the modem (`dbus-send ... RadioSettings.SetProperty
 TechnologyPreference`), then set back to auto:
 
-*No longer true since 2026-12-20: Dialog LTE now accepts this SIM. See the update
+*No longer true since 2026-12-20: Carrier A LTE now accepts this SIM. See the update
 at the end of this section.*
 
 | Forced to | Result (19:54–19:59) |
 |---|---|
-| `LTE only` | The only network found was 41311. It rejected the SIM: `+SPERROR: 1,11,"41311"` (cause 11, PLMN not allowed), `+CEREG: 0,8` (emergency bearer only), `+CSQ: 5–6`, about −103 dBm. As in doc 07, which saw this with the Mobitel SIM |
+| `LTE only` | The only network found was 00194. It rejected the SIM: `+SPERROR: 1,11,"00194"` (cause 11, PLMN not allowed), `+CEREG: 0,8` (emergency bearer only), `+CSQ: 5–6`, about −103 dBm. As in doc 07, which saw this with the Carrier B SIM |
 | `WCDMA only` | nothing: `+COPS: 0`, `+CSQ: 0,99` for 100 s (doc 07 found the same) |
-| `LTE/GSM/WCDMA auto` (restored) | Dialog 41302, AcT 3 (EDGE), `+CSQ: 23` |
+| `LTE/GSM/WCDMA auto` (restored) | Carrier A 00192, AcT 3 (EDGE), `+CSQ: 23` |
 
 Each switch drops the data session (`+CGEV: NW PDN DEACT`). After the
 last one, `ifup wwan` brought it back in 15 s.
@@ -274,13 +277,13 @@ written only when the section is created. **It helps only partly.**
   ping. It doesn't stop the multi-second delays.
 
 **Faster backup needs a different SIM or antenna, not a setting:** a SIM
-that 41311 accepts, or better 3G/4G reception (an external antenna or
+that 00194 accepts, or better 3G/4G reception (an external antenna or
 another spot). Until then the backup is 2G: it keeps messaging and email
 alive, not video or big downloads. Voice is plain 2G circuit-switched
 (no VoLTE: `+CIREG: 2,0`), which is the simplest case for calls.
 
 **Update 2026-12-20: the backup is LTE now.** After a radio reset the modem
-registered on Dialog LTE, on band 3, with the same SIM and antenna. So the paragraph above was
+registered on Carrier A LTE, on band 3, with the same SIM and antenna. So the paragraph above was
 wrong: it needed neither. Measured 0.9–2.2 Mbit/s down on Sunday afternoon and
 evening, and 3–8 on Tuesday morning, against 0.02–0.1 on 2G. The old 80 kbit/s cap would
 have thrown nearly all of that away, so `sqm.lte` is now 20000 down / 10000 up,
@@ -477,7 +480,7 @@ happen.
 
 2026-11-18, on the router:
 - `ifstatus`, `ip -4 route show default`, `ip -4 route get 1.1.1.1`;
-- `uci show network.{slt_internet_wan,wwan}`;
+- `uci show network.{isp_internet_wan,wwan}`;
 - `/lib/netifd/proto/ppp.sh`, for the `keepalive` default;
 - `/lib/mwan3/mwan3.sh`, for its conntrack flush;
 - `router_lte_failover.sh status`, `apply` and `test 60`.

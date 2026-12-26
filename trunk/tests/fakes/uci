@@ -10,7 +10,7 @@ case "$1 $2" in
 	printf '%s\n' "$v" ;;
 "get mobiletrunk.main.enabled") echo 1 ;;
 "get mobiletrunk.main.second") echo 202 ;;
-"get mobiletrunk.main.fibre") echo slt_internet_wan ;;
+"get mobiletrunk.main.fibre") echo isp_internet_wan ;;
 "show mobiletrunk")
 	printf "mobiletrunk.main=trunk\nmobiletrunk.main.enabled='1'\nmobiletrunk.main.second='202'\n" ;;
 *) exit 1 ;;

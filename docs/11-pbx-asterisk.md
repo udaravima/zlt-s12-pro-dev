@@ -616,23 +616,23 @@ RJ11 phone.
 
 ---
 
-## 10. Later: an SLT SIP trunk
+## 10. Later: an ISP SIP trunk
 
-The ISP's (SLT's) voice service would arrive as a SIP account on VLAN 10, the
+The ISP's voice service would arrive as a SIP account on VLAN 10, the
 `voip_br` interface. **Not started, deliberately:** `voip_br` stays disabled
 while the router carries the household internet, and doc 07 found that
-VLAN 10 gives no DHCP offer without SLT provisioning. When it's time, the
+VLAN 10 gives no DHCP offer without ISP provisioning. When it's time, the
 work is:
 
-1. SLT's SIP credentials (registrar, username, password); the stock Tozed
+1. the ISP's SIP credentials (registrar, username, password); the stock Tozed
    firmware's SIP fields (doc 09 §3.3) show what it expects.
 2. Bring up VLAN 10 (`voip_br`) with an address, *without* touching the
    pppoe default route.
 3. A pjsip `registration` + `endpoint` for the trunk, with a transport bound
-   to the VLAN 10 address, and an ACL permitting only SLT's servers.
+   to the VLAN 10 address, and an ACL permitting only the ISP's servers.
 4. Dialplan: an outbound prefix (e.g. `9` + number) → trunk; inbound calls
    on the trunk → `100` (and/or a SIP extension or an app).
-5. Firewall: a zone for VLAN 10 that admits SIP and RTP only from SLT.
+5. Firewall: a zone for VLAN 10 that admits SIP and RTP only from the ISP.
 
 Everything above it (extension 100, the apps) stays as is: to them, the
 trunk is just another place a call can come from.

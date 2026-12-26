@@ -1,11 +1,14 @@
 # 23. Modem recovery: SMS that survives modem restarts
 
+> Network operators are called Carrier A, B and C here. Their network codes (001-xx) and access
+> point names (`carrierapn` and the like) are placeholders: use your own operator's.
+
 **Status: live since 2026-12-22.** Installed and tested on the router, including a real call and real texts (§8).
 > **About the mails:** they come from `house-notify`, the owner's private mailer, which isn't
 > published. Without it everything here works the same, only silently: read
 > `/srv/log/modem-restarts.log`, or put your own script at `/usr/sbin/house-notify`. It is called
 > as `house-notify notice <key> <min-hours-between> <subject> <body>`. The fibre interface is
-> `slt_internet_wan` unless `housemsg.watch.fibre_iface` in UCI says otherwise.
+> `isp_internet_wan` unless `housemsg.watch.fibre_iface` in UCI says otherwise.
 
 ## 1. Why this exists
 
@@ -191,7 +194,7 @@ routine doesn't use it.
 
 ### LTE without SMS: `AT+CEMODE`
 
-After that radio reset the modem landed on Dialog LTE, which now accepts this SIM (on 2026-12-08 the
+After that radio reset the modem landed on Carrier A LTE, which now accepts this SIM (on 2026-12-08 the
 LTE network it found refused it, doc 18 §2d). The modem's boot profile, `/mnt/userdata/data/tz.profile` on the modem, had
 `AT+CEMODE=0`: LTE for **data only**.
 
@@ -223,14 +226,14 @@ signal. "Strength" is oFono's 0–100 figure.
 | Sun 14:25 | Auto, default APN | 2.1–2.2 | 2.8 |
 | Sun 19:15 | Auto | 0.9–1.2 (strength 40) | 1.6 |
 | Sun 19:19 | LTE only | 1.2 (strength 38) | 1.3 |
-| Tue 11:03 | default APN (`ppwap`) | 3.1–6.7, average 5.3 | 2.0–3.4 |
-| Tue 11:04 | `dialogbb` | 4.1–7.9, average 6.2 | 2.8–3.0 |
+| Tue 11:03 | default APN (`prepaidapn`) | 3.1–6.7, average 5.3 | 2.0–3.4 |
+| Tue 11:04 | `carrierapn` | 4.1–7.9, average 6.2 | 2.8–3.0 |
 | 8 Dec, 2G/EDGE | (doc 18 §2d) | 0.02–0.1 | 0.06 |
 
 - **The signal is strong enough, but noisy.** RSRP is −99 to −105 dBm and RSRQ −10 to −16 dB, but
   the signal-to-noise figure (oFono's `SignalInterferenceNoiseRatio`) is only 0–2 dB. Good is
   above 13.
-- **The noise is most likely Dialog's own network.** `AT+SPENGMD=0,6,6` lists the neighbours: two
+- **The noise is most likely Carrier A's own network.** `AT+SPENGMD=0,6,6` lists the neighbours: two
   other cells on the *same* frequency (one at −106 to −107 dBm, one at −108 dBm), only
   5–9 dB below ours. That alone nearly explains the figure. So a signal booster won't help:
   it lifts the neighbours too. What can help is favouring one tower: another place in the house, or a
@@ -240,9 +243,9 @@ signal. "Strength" is oFono's 0–100 figure.
   days differ, and the noise wasn't measured in the evening.
 - **LTE only vs Auto: no difference.** Auto already sits on LTE. LTE only would also take away the
   way out: with no 4G signal, Auto falls back to 2G, and LTE only has nothing.
-- **`dialogbb` vs `ppwap`: no proven difference.** Six runs each, in the order A B B A. The gap of
-  0.9 is smaller than the spread inside either one. Dialog lists `dialogbb` for postpaid, but the
-  network accepted it on this prepaid SIM. The owner chose `dialogbb` (next heading).
+- **`carrierapn` vs `prepaidapn`: no proven difference.** Six runs each, in the order A B B A. The gap of
+  0.9 is smaller than the spread inside either one. Carrier A lists `carrierapn` for postpaid, but the
+  network accepted it on this prepaid SIM. The owner chose `carrierapn` (next heading).
 - **Wi-Fi shouldn't interfere.** It uses 2.4 and 5.2 GHz here, at 5–6 dBm. The modem receives on
   band 3 (1.86 GHz) and, as a second carrier, band 8 (945 MHz). This follows from the frequencies;
   a test with Wi-Fi switched off wasn't done.
@@ -251,15 +254,15 @@ signal. "Strength" is oFono's 0–100 figure.
 
 ### Setting the APN: the dial comes too late
 
-`network.wwan.apn` is `dialogbb` since 2026-12-22. Setting it wasn't enough: `AT+CGDCONT?` showed
-`dialogbb`, but `AT+CGCONTRDP=1` (what the network really assigned) still said `ppwap`.
+`network.wwan.apn` is `carrierapn` since 2026-12-22. Setting it wasn't enough: `AT+CGDCONT?` showed
+`carrierapn`, but `AT+CGCONTRDP=1` (what the network really assigned) still said `prepaidapn`.
 
 - On LTE the network fixes the APN at the moment the modem **joins**. After a restart the modem
   joins with its own default, before the router dials.
-- Putting `dialogbb` in the modem's `tz.profile` didn't help, with or without a rejoin command
+- Putting `carrierapn` in the modem's `tz.profile` didn't help, with or without a rejoin command
   there. The file is back to its original.
 - `AT+SPREATTACH` makes the modem join again in about 5 seconds and stay on LTE. Then the network
-  assigns `dialogbb.MNC002.MCC413.GPRS`.
+  assigns `carrierapn.MNC092.MCC001.GPRS`.
 
 So the every-minute check puts it right, from 2 minutes after each return of the modem: if the assigned
 APN differs from `network.wwan.apn`, it sends `AT+SPREATTACH` and dials again. The LTE backup is away
@@ -281,7 +284,7 @@ bands (bit 7 = band 8). All zeros removes the lock, and so does a modem restart.
 |---|---|
 | none (normal) | band 3 with band 8 as second carrier: 1.4–3.5 down, 2.2–2.4 up |
 | band 8 only, `1,0,0,0,128,0` | another cell, −85 to −89 dBm: 1.3–2.1 down, 3.1–4.4 up. Stronger, but slower down |
-| band 40 only, `1,0,128,0,0,0` | 2310 MHz, Dialog's home broadband. The SIM is refused (`+CEREG` 8) |
+| band 40 only, `1,0,128,0,0,0` | 2310 MHz, Carrier A's home broadband. The SIM is refused (`+CEREG` 8) |
 | band 1 or band 7 | the modem refuses the lock (`+CME ERROR: 0`, five tries each) |
 
 So no lock beats normal mode. Band 3 alone wasn't tested.
@@ -299,12 +302,12 @@ The queue cap `sqm.lte` is 20000 down / 10000 up kbit/s, so the radio is the onl
 | A call to the SIM (96 s, answered on the house phone) | sound fine both ways. **It stayed on LTE**: no drop to 2G, and data kept flowing during and after it |
 | `modem-restart restart` during that call | refused, exit 3, call unharmed |
 | A text in each direction | both went through; the outgoing one took 12 s |
-| APN after a modem restart | the network gave `ppwap`; 2 minutes later the check rejoined and it was `dialogbb`, with data and SMS working |
+| APN after a modem restart | the network gave `prepaidapn`; 2 minutes later the check rejoined and it was `carrierapn`, with data and SMS working |
 
 
 ## 9. Known limits
 
-- **Sending a text can cut the LTE data session.** After each text Dialog pushes a "SMS charge /
+- **Sending a text can cut the LTE data session.** After each text Carrier A pushes a "SMS charge /
   balance" pop-up (USSD), and the modem drops to 2G to receive it (`+SCSFB: 1`). On 2026-12-22 that
   ended the data session after 2 of 6 texts, 9 and 14 s after sending. The other four brought the
   same pop-up and the session survived. Why it differs isn't known; the age of the session isn't

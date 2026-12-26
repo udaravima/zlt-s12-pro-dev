@@ -28,7 +28,7 @@
 | Package manager | **apk-tools 3.0.5** — there is NO opkg on this box |
 | RAM | 248 MB; `/tmp` tmpfs = 121 MB with ~120 MB free |
 | Flash | 16 MB NOR/NAND, 100% allocated (see below) |
-| WAN | `pppoe-slt_inter` (default route via 100.64.1.1), VLANs wan.10/wan.20 on eth0 |
+| WAN | `pppoe-isp_inter` (default route via 100.64.1.1), VLANs wan.10/wan.20 on eth0 |
 | LAN | `lan_br` 192.168.1.254/24 |
 
 ## Flash layout (`cat /proc/mtd`)

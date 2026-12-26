@@ -1,5 +1,8 @@
 # ZLT S12 Pro — router + modem: from "dumb USB modem" to a real peer
 
+> Network operators are called Carrier A, B and C here. Their network codes (001-xx) and access
+> point names (`carrierapn` and the like) are placeholders: use your own operator's.
+
 The project outgrew its original goal. Timeline of scope:
 
 1. **Package storage** — the router's 16MB flash is 90% full; use a few MB of
@@ -8,10 +11,10 @@ The project outgrew its original goal. Timeline of scope:
    use of both boxes (doc 05).
 3. **Full firmware dump** — complete NAND image as brick insurance and for
    offline analysis (doc 06).
-4. **Voice/SMS/VoIP audit** — what the phone port, SIM path, and SLT VoIP
+4. **Voice/SMS/VoIP audit** — what the phone port, SIM path, and ISP VoIP
    VLAN can actually do (doc 07).
 5. **WWAN data link** — the NCM dial path fixed and documented; internet
-   from the SIM of that time (Mobitel) verified, pppoe kept as the default route (doc 08).
+   from the SIM of that time (Carrier B) verified, pppoe kept as the default route (doc 08).
 6. **RJ11 phone port revived** — the Le9641 SLIC found on the router side,
    driven from OpenWrt with two small kernel modules + Microsemi's API in
    userspace: rings, dial tone, hook detection, audio clip playback (doc 09,
@@ -50,6 +53,11 @@ The project outgrew its original goal. Timeline of scope:
 17. **Call your house** — ring the SIM number, press 880 and a PIN, hear how
    the house is doing and restart the modem (doc 27, code in `trunk/housecall/`).
    Live since 2026-12-24; the restart by phone hasn't been tried for real.
+18. **For other owners** — two commands build and install the phone packages on
+   another ZLT S12 Pro (`try-it/`). Tested on this model's factory-fresh OpenWrt
+   in an emulator, not yet on a second real router.
+19. **Five looks for LuCI** — for any router with OpenWrt 25.12. They are in the
+   public repository under `luci-theme/`, with a demo page to try them in a browser.
 
 ## Current state: call your house (2026-12-24, live)
 
@@ -69,7 +77,7 @@ The project outgrew its original goal. Timeline of scope:
 - **`modem-restart restart`** restarts the modem safely. The router does it by
   itself when LTE has been dead for an hour or SMS can't be repaired otherwise: at most 3 in
   24 h, never during a call.
-- **The backup internet is Dialog LTE since 2026-12-20**, not 2G: about 1 Mbit/s on a
+- **The backup internet is Carrier A LTE since 2026-12-20**, not 2G: about 1 Mbit/s on a
   busy evening, 3–8 in the morning.
 - **ModemManager is off.**
 - **Calls and texts work over LTE** (tested live). The one call tried on LTE (incoming, 96 s) left
@@ -280,7 +288,7 @@ The project outgrew its original goal. Timeline of scope:
   handset with caller ID, and the handset dials it (`201#`), both with
   two-way audio. Ringback/busy use Sri Lanka's tones (ITU E.180 list).
 - **Not done:** echo cancellation (an app hears its own voice ~30 dB down);
-  handset keypresses during a call reach apps only as tones; SLT SIP trunk
+  handset keypresses during a call reach apps only as tones; ISP SIP trunk
   deferred, `voip_br` stays disabled.
 
 ## Current state: RJ11 phone port (2026-10-08, verified live)
@@ -309,7 +317,7 @@ The project outgrew its original goal. Timeline of scope:
 >
 > | Then | Now |
 > |---|---|
-> | Mobitel SIM on 2G; "4G needs a Dialog SIM" | a **Dialog SIM on Dialog LTE** (doc 23 §7) |
+> | Carrier B SIM on 2G; "4G needs a Carrier A SIM" | a **Carrier A SIM on Carrier A LTE** (doc 23 §7) |
 > | ModemManager always on | **off**: by December it had the modem in state `failed`, and it disturbed the SMS port (doc 23 §6) |
 > | LTE at route cost 50 | cost **20**, fibre 10 (doc 18) |
 > | keepalive ping to a fixed gateway address | gone; the `lte-standby` watchdog and a failback hook do the job (doc 18) |
@@ -330,11 +338,11 @@ The project outgrew its original goal. Timeline of scope:
   `/mnt/userdata/tools/` (modem_send.py).
 - **Backup internet via the modem, as a hybrid** (doc 08 + its Oct 2 update):
   ModemManager runs permanently (LuCI cellular page, SIM state, registered
-  Mobitel EDGE, signal 70%) while `wwan` (proto ncm) dials on `/dev/ttyUSB3`
+  Carrier B EDGE, signal 70%) while `wwan` (proto ncm) dials on `/dev/ttyUSB3`
   — a port MM doesn't need. usb0 gets CGNAT 100.64.2.104/28 from the
   modem and passes traffic (174–600 ms, EDGE). No MM/ncm port collision.
 - **Metric-based failover, demonstrated once**: pppoe default at metric 10
-  (slt_internet_wan), usb0 default at metric 50; pppoe link down → usb0
+  (isp_internet_wan), usb0 default at metric 50; pppoe link down → usb0
   default takes over. mwan3 is **not installed** (its config file is an
   inert leftover; failover needs no mwan3). Caveat: after a pppoe restart
   the usb0 default route once vanished (restored by bouncing wwan; root
@@ -343,14 +351,14 @@ The project outgrew its original goal. Timeline of scope:
   gateway every minute (hardcoded IP — fragile across lease changes).
 
 **4G verdict (Oct 2 test, final):** with the modem forced LTE-only, the only
-visible network is **Dialog LTE (PLMN 413-11)** — Mobitel LTE is not visible
-at this location at all. The Mobitel SIM (413-01) is refused registration
-on Dialog LTE (CEREG status 8, cause 15 — same national-roaming denial as
+visible network is **Carrier A LTE (PLMN 001-94)** — Carrier B LTE is not visible
+at this location at all. The Carrier B SIM (001-91) is refused registration
+on Carrier A LTE (CEREG status 8, cause 15 — same national-roaming denial as
 the Sep 26 "emergency-only" scare). WCDMA: nothing here. GSM: registers
 home instantly. **No band lock exists** (restored tz.profile has
 `SPLBAND=0,0,0,0,0,0`; no frequency lock) — the blocker is coverage + SIM,
-not config. 4G at this location requires a **Dialog SIM** or antenna
-repositioning toward Mobitel LTE coverage.
+not config. 4G at this location requires a **Carrier A SIM** or antenna
+repositioning toward Carrier B LTE coverage.
 
 **Decisions locked in:**
 - **Never reflash the modem** — signed boot chain (`flash.locked=1`), vendor
@@ -363,7 +371,7 @@ repositioning toward Mobitel LTE coverage.
   userdata, apk `--root` managed (doc 04), with restore over the fast NCM
   fetch path (doc 05) instead of slow adb pull. Kernel modules can't live in
   /opt — they stay on the router overlay.
-- **pppoe (SLT fibre) is the primary uplink** (metric 10); modem NCM link is
+- **pppoe (ISP fibre) is the primary uplink** (metric 10); modem NCM link is
   backup only (metric 50). Failover is plain route-metric, no mwan3.
 - **Hybrid modem management**: ModemManager stays running for LuCI/SIM/SMS;
   the ncm proto owns ttyUSB3 for the data dial. All-MM data is dead (MM
@@ -376,27 +384,27 @@ repositioning toward Mobitel LTE coverage.
   `sms_tool` on `/dev/ttyUSB0` (ModemManager must be stopped for raw AT on
   MM's ports — it grabs them and wedges in `failed` state); oFono on the modem
   exposes `VoiceCallManager` (dial/answer via dbus-send) but **no SMS atom** —
-  SMS goes through AT. **Mobitel SIM: NOT simlocked, NOT network-locked, NOT
-  band-locked** — registers on Mobitel GSM as home. Runtime RAT preference is
+  SMS goes through AT. **Carrier B SIM: NOT simlocked, NOT network-locked, NOT
+  band-locked** — registers on Carrier B GSM as home. Runtime RAT preference is
   "GSM only" (dbus flip, reverts on modem reboot; tz.profile says LTE-only —
   which wins at boot is unverified since the vendor restore).
   RJ11 "Phone/Line" exists but no SLIC chip is visible in software on either
   board (likely wired to the modem module's headset-audio pair — unverified
-  until a live call). SLT VoIP VLAN 10 gives no DHCP offer → dead end without
-  SLT provisioning.
+  until a live call). ISP VoIP VLAN 10 gives no DHCP offer → dead end without
+  ISP provisioning.
 
 **Next steps as listed then** (*2026-12-22:* 1–3 are settled: the watchdog
-re-dials when `wwan_4` vanishes, the SIM is Dialog on LTE, SMS and calls work.
+re-dials when `wwan_4` vanishes, the SIM is Carrier A on LTE, SMS and calls work.
 4 matters less since the extroot, but the duplicate `wwan` entries are still
 there. 5 and 6 are open, and nothing needs them now):
 1. **Understand the usb0 route-vanish** (doc 08 update): reproduce cleanly
-   with `ifdown/ifup slt_internet_wan` (NOT `ip link down` — that once took
+   with `ifdown/ifup isp_internet_wan` (NOT `ip link down` — that once took
    the house offline), find why wwan_4 loses its default route, then make
    the keepalive gateway-agnostic. Until then, check
    `ip route show default` after every pppoe restart.
-2. 4G direction decision: Dialog SIM test, or antenna repositioning for
-   Mobitel LTE (the Oct 2 test closed the config path — it's coverage/SIM).
-3. Voice/SMS exercise with the Mobitel SIM: SMS round-trip, call test on
+2. 4G direction decision: Carrier A SIM test, or antenna repositioning for
+   Carrier B LTE (the Oct 2 test closed the config path — it's coverage/SIM).
+3. Voice/SMS exercise with the Carrier B SIM: SMS round-trip, call test on
    the RJ11 handset — see doc 07 next steps.
 4. Router hygiene: remove luci-theme-bootstrap (1.5 MB = 45% of overlay),
    delete `/etc/config/*.bak-*`, resolve `.apk-new` files, clean duplicate
@@ -417,11 +425,11 @@ there. 5 and 6 are open, and nothing needs them now):
 | `04-design-options.md` | Package-storage designs: dead ends + recommended /opt scheme |
 | `05-expansion.md` | Modem as peer: RAM/boot ceilings, NCM link, throughput, OOM diagnosis |
 | `06-fw-dump.md` | Full NAND dump: method, verification, pitfalls |
-| `07-voice-sms.md` | Voice/SMS/VoIP: AT channel, oFono, SIM state, RJ11 wiring, SLT VLAN probe |
+| `07-voice-sms.md` | Voice/SMS/VoIP: AT channel, oFono, SIM state, RJ11 wiring, ISP VLAN probe |
 | `08-wwan-ncm-data.md` | WWAN data link: ncm proto architecture, SPTZCMD dial mechanism, no-dial bug, routing metrics |
 | `09-phone-port-fxs.md` | RJ11 FXS port: Le9641 SLIC on the MT7621, firmware archaeology, kernel modules, clock switch, PCM bring-up, caller ID, how to reproduce |
 | `10-phone-port-architecture.md` | Phone port architecture + onboarding: components, interfaces, runtime flows, state machine, timing, design decisions, failure modes, labs, extension points |
-| `11-pbx-asterisk.md` | Home PBX: Asterisk on the router (apk), LAN-only SIP, the phone as extension 100 over AudioSocket, keypad DTMF detection, app/AI-agent hook (ext 800), pitfalls, SLT trunk plan |
+| `11-pbx-asterisk.md` | Home PBX: Asterisk on the router (apk), LAN-only SIP, the phone as extension 100 over AudioSocket, keypad DTMF detection, app/AI-agent hook (ext 800), pitfalls, ISP trunk plan |
 | `12-pbx-setup-guide.md` | PBX hands-on guide: install, everyday commands, every setting and where it lives, adding accounts and your own numbers, connecting softphones / desk phones / apps, test checklist, troubleshooting, watching SIP live (HEP → sngrep), backup, how it was set up here |
 | `13-sms-and-persistent-logs.md` | SMS gateway (smstools3: SIM storage, init strings, send/receive) and moving logs, call history and SMS off RAM: what must stay in `/var`, system log to disk, Asterisk log dir + CDR + time zone; rebuild guide |
 | `14-firewall-security.md` | Firewall security check-up: who can reach the router (CGNAT, carrier network, LAN), every check and today's result, the boot-time duplicate `wwan` bug, the audit and provisioning scripts (what they change, safety rails, test mode) |
